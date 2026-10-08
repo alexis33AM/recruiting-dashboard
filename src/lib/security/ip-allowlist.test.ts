@@ -132,8 +132,7 @@ describe("ip allowlist", () => {
 
     const body = await response.text();
     expect(response.status).toBe(403);
-    expect(body).toContain("Access denied");
-    expect(body).toContain("Your IP address is not authorized to access this dashboard.");
+    expect(body).toContain("Access denied. Your IP address is not authorized to access this dashboard.");
     expect(body).not.toContain("1.2.3.4");
     expect(body).not.toContain("203.0.113.9");
   });

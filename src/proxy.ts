@@ -11,8 +11,7 @@ const FORBIDDEN_HTML = `<!DOCTYPE html>
 <title>Access denied</title>
 </head>
 <body>
-<h1>Access denied</h1>
-<p>Your IP address is not authorized to access this dashboard.</p>
+<p>Access denied. Your IP address is not authorized to access this dashboard.</p>
 </body>
 </html>`;
 
