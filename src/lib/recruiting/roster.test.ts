@@ -7,7 +7,8 @@ describe("recruiter roster", () => {
     expect(RECRUITER_ROSTER).toHaveLength(111);
     const stages = RECRUITER_ROSTER.map((row) => row.stageName);
     expect(new Set(stages).size).toBe(111);
-    const reals = RECRUITER_ROSTER.map((row) => row.realName).filter((name) => name !== "");
+    const reals = RECRUITER_ROSTER.map((row) => row.realName);
+    expect(reals.every((name) => name.length > 0)).toBe(true);
     expect(new Set(reals).size).toBe(reals.length);
   });
 
