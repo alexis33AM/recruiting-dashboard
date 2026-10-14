@@ -302,7 +302,9 @@ const ARRIVAL_LOG: LogRow[] = [
   { driver: "White James", first: "richard", hired: true },
 ];
 
-const ROSTER_BY_STAGE = new Map(RECRUITER_ROSTER.map((person) => [person.stageName, person]));
+const ROSTER_BY_STAGE = new Map<string, (typeof RECRUITER_ROSTER)[number]>(
+  RECRUITER_ROSTER.map((person) => [person.stageName, person]),
+);
 
 export function stageNameForSheetFirst(first: string): string {
   const stageName = STAGE_BY_FIRST[first.trim().toLowerCase()];
