@@ -97,7 +97,12 @@ async function DashboardBoard({
           start={periods.start}
           end={periods.end}
         />
-        <OrganizationStandings report={orgReport} preset={periods.preset as AnalyticsPeriodPreset} />
+        <OrganizationStandings
+          report={orgReport}
+          preset={periods.preset as AnalyticsPeriodPreset}
+          start={periods.start}
+          end={periods.end}
+        />
         <PerformanceTrends
           preset={periods.preset as AnalyticsPeriodPreset}
           start={periods.start}

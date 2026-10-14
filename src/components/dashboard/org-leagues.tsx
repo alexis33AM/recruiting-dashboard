@@ -78,7 +78,7 @@ function ChaseLadder({ title, empty, rows }: { title: string; empty: string; row
           <p className="mt-1 text-[12px] text-white/35">
             {focus.hired} hired · {focus.paid} paid
           </p>
-          <div className="mt-3">
+          <div className="mt-3 columns-1 gap-x-12 sm:columns-2 xl:columns-3">
             {rows.map((row) => {
               const active = hoveredId === row.id;
               return (
@@ -86,7 +86,7 @@ function ChaseLadder({ title, empty, rows }: { title: string; empty: string; row
                   key={row.id}
                   onMouseEnter={() => setHovered(row.id)}
                   className={cn(
-                    "grid cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-baseline gap-x-3 border-t border-white/8 py-2 transition-colors duration-150 ease-out motion-reduce:transition-none",
+                    "grid break-inside-avoid cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 border-t border-white/8 py-2 transition-colors duration-150 ease-out motion-reduce:transition-none",
                     active && "bg-white/[0.04]",
                   )}
                 >

@@ -88,7 +88,7 @@ export function TrendMetricChart({
       <div className="relative mt-4">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-[128px] w-full overflow-visible"
+          className="aspect-[360/128] h-auto w-full overflow-visible"
           role="img"
           aria-label={`${label} trend`}
           onMouseLeave={() => setActiveIndex(null)}

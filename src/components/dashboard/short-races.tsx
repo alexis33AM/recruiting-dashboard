@@ -19,16 +19,18 @@ export function ShortRaces({
   names: { recruiterId: string; fullName: string }[];
 }) {
   return (
-    <section className="border-t border-white/8 px-5 py-8 sm:px-8">
-      <RaceGroup title="Today" columns={2}>
-        <RaceColumn label="Arrivals" rows={todayArrivals} empty="No arrivals today." />
-        <RaceColumn label="Hired" rows={todayHired} empty="No hires today." />
-      </RaceGroup>
-      <RaceGroup title="Last 7 days" columns={3} className="mt-8">
-        <RaceColumn label="Arrivals" rows={last7Arrivals} empty="No arrivals." />
-        <RaceColumn label="Hired" rows={last7Hired} empty="No hires." />
-        <RaceColumn label="Streak" rows={streakBoard(streaks, names)} empty="No active streaks." unit="d" />
-      </RaceGroup>
+    <section className="border-t border-white/8 px-5 py-6 sm:px-8">
+      <div className="grid items-start gap-y-8 lg:grid-cols-5 lg:gap-x-8">
+        <RaceGroup title="Today" columns={2} className="lg:col-span-2">
+          <RaceColumn label="Arrivals" rows={todayArrivals} empty="No arrivals today." />
+          <RaceColumn label="Hired" rows={todayHired} empty="No hires today." />
+        </RaceGroup>
+        <RaceGroup title="Last 7 days" columns={3} className="lg:col-span-3">
+          <RaceColumn label="Arrivals" rows={last7Arrivals} empty="No arrivals." />
+          <RaceColumn label="Hired" rows={last7Hired} empty="No hires." />
+          <RaceColumn label="Streak" rows={streakBoard(streaks, names)} empty="No active streaks." unit="d" />
+        </RaceGroup>
+      </div>
     </section>
   );
 }
@@ -47,7 +49,9 @@ function RaceGroup({
   return (
     <div className={className}>
       <h3 className="text-[13px] text-white/50">{title}</h3>
-      <div className={columns === 3 ? "mt-3 grid gap-x-8 sm:grid-cols-3" : "mt-3 grid gap-x-12 sm:grid-cols-2"}>{children}</div>
+      <div className={cn("mt-3 grid gap-x-8 gap-y-6", columns === 3 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2")}>
+        {children}
+      </div>
     </div>
   );
 }

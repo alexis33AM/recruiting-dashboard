@@ -26,7 +26,7 @@ export function PerformanceTrends({
   const hasData = kpis !== null && hasTrendActivity(points);
 
   return (
-    <section className="border-t border-white/8 px-5 pt-8 pb-8 sm:px-8">
+    <section className="border-t border-white/8 px-5 pt-6 pb-6 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-[13px] text-white/50">Performance trends</h2>
         <p className="text-[13px] text-white/40">
@@ -42,7 +42,7 @@ export function PerformanceTrends({
           <TrendEmptyState />
         </div>
       ) : (
-        <div className="mt-6 grid gap-8 pb-6 md:grid-cols-2">
+        <div className="mt-6 grid gap-x-8 gap-y-8 pb-2 md:grid-cols-2">
           {metricHasActivity(points, "arrivals") ? (
             <TrendMetricChart
               label="Arrivals"

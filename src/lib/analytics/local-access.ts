@@ -1,7 +1,7 @@
 import type { AnalyticsDataAccess } from "@/lib/analytics/data-access";
-import { buildRosterPreviewBoard, ROSTER_PREVIEW_PREVIOUS, ROSTER_PREVIEW_RECRUITERS } from "@/lib/analytics/roster-preview";
 import { DRUG_TEST_FIRST_LOAD_BONUS_USD } from "@/lib/recruiting/bonus";
 import { getOrganizationTimezone } from "@/lib/config/organization";
+import { performanceForRange, trendsForRange } from "@/lib/recruiting/arrival-log";
 import { buildLocalOrgReport, RECRUITER_ORG_ASSIGNMENTS } from "@/lib/recruiting/organization";
 import type { RecruiterPerformanceRow } from "@/lib/analytics/types";
 
@@ -30,8 +30,8 @@ export function createLocalAnalyticsAccess(): AnalyticsDataAccess {
     },
 
     async loadReport(input) {
-      const current = input.end < input.earnedAsOf ? ROSTER_PREVIEW_PREVIOUS : ROSTER_PREVIEW_RECRUITERS;
-      const previous = current === ROSTER_PREVIEW_RECRUITERS ? ROSTER_PREVIEW_PREVIOUS : ROSTER_PREVIEW_RECRUITERS;
+      const current = performanceForRange(input.start, input.end);
+      const previous = performanceForRange(input.previousStart, input.previousEnd);
       const currentBonus = bonusSummary(current);
       const previousBonus = bonusSummary(previous);
       return {
@@ -48,13 +48,14 @@ export function createLocalAnalyticsAccess(): AnalyticsDataAccess {
     },
 
     async loadDailyTrends(input) {
-      return buildRosterPreviewBoard(input).trends;
+      return trendsForRange(input);
     },
 
     async loadOrgReport(input) {
-      const current = input.end < input.earnedAsOf ? ROSTER_PREVIEW_PREVIOUS : ROSTER_PREVIEW_RECRUITERS;
-      const previous = current === ROSTER_PREVIEW_RECRUITERS ? ROSTER_PREVIEW_PREVIOUS : ROSTER_PREVIEW_RECRUITERS;
-      return buildLocalOrgReport(current, previous);
+      return buildLocalOrgReport(
+        performanceForRange(input.start, input.end),
+        performanceForRange(input.previousStart, input.previousEnd),
+      );
     },
 
     async loadOfficeDailyTrends() {
@@ -62,17 +63,11 @@ export function createLocalAnalyticsAccess(): AnalyticsDataAccess {
     },
 
     async loadCompetition() {
-      const snapshot = buildRosterPreviewBoard({
-        start: "2026-01-01",
-        end: "2026-01-31",
-        previousStart: "2025-12-01",
-        previousEnd: "2025-12-31",
-      }).competition;
       return {
-        today: snapshot.today,
-        last7: snapshot.last7,
-        streaks: Object.entries(snapshot.streaks).map(([recruiterId, hiredDays]) => ({ recruiterId, hiredDays })),
-        personalBest: Object.values(snapshot.personalBest),
+        today: { arrivals: [], hired: [] },
+        last7: { arrivals: [], hired: [], paid: [] },
+        streaks: [],
+        personalBest: [],
         assignments: RECRUITER_ORG_ASSIGNMENTS.map((row) => ({
           recruiterId: row.recruiterId,
           teamLeaderId: row.teamLeaderId,
