@@ -4,9 +4,9 @@ import { RECRUITER_ROSTER } from "@/lib/recruiting/roster";
 
 describe("recruiter roster", () => {
   it("has a unique stage name for every recruiter", () => {
-    expect(RECRUITER_ROSTER).toHaveLength(99);
+    expect(RECRUITER_ROSTER).toHaveLength(97);
     const stages = RECRUITER_ROSTER.map((row) => row.stageName);
-    expect(new Set(stages).size).toBe(99);
+    expect(new Set(stages).size).toBe(97);
     const reals = RECRUITER_ROSTER.map((row) => row.realName);
     expect(reals.every((name) => name.length > 0)).toBe(true);
     expect(new Set(reals).size).toBe(reals.length);

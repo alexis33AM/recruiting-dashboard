@@ -18,10 +18,10 @@ describe("organization assignments", () => {
     const belgrade = RECRUITER_ORG_ASSIGNMENTS.filter((row) => row.officeCode === "belgrade");
     const nis = RECRUITER_ORG_ASSIGNMENTS.filter((row) => row.officeCode === "nis");
     expect(belgrade).toHaveLength(41);
-    expect(nis).toHaveLength(58);
+    expect(nis).toHaveLength(56);
     expect(belgrade.every((row) => row.managerName === "Ross Hall")).toBe(true);
     expect(nis.filter((row) => row.managerName === "Aleksa")).toHaveLength(30);
-    expect(nis.filter((row) => row.managerName === "Stacy Adams")).toHaveLength(28);
+    expect(nis.filter((row) => row.managerName === "Stacy Adams")).toHaveLength(26);
   });
 
   it("assigns each recruiter to the team leader from the roster table", () => {
@@ -42,11 +42,12 @@ describe("organization assignments", () => {
     expect(leaderOf("Kyle Butler")).toBe("Paul Allen");
     expect(leaderOf("Nathan Hill")).toBe("Paul Allen");
     expect(leaderOf("Paul Allen")).toBe("Paul Allen");
-    expect(leaderOf("Luca Davis")).toBe("Luca Davis");
+    expect(leaderOf("Luca Davis")).toBe("Zack Barron");
     expect(leaderOf("Jerry Miller")).toBe("Peter Cook");
     expect(leaderOf("Larry Davis")).toBe("Zack Barron");
     expect(leaderOf("Gary Reed")).toBe("Diego Alvarez");
-    expect(ORG_TEAM_LEADERS.map((leader) => leader.members.length)).toEqual([10, 10, 12, 9, 7, 4, 9, 10, 7, 7, 6, 2, 6]);
+    expect(leaderOf("Ryan Butler")).toBe("Peter Cook");
+    expect(ORG_TEAM_LEADERS.map((leader) => leader.members.length)).toEqual([10, 10, 12, 9, 7, 4, 9, 10, 7, 6, 13]);
   });
 
   it("rolls recruiter stats into office and manager standings", () => {
@@ -58,8 +59,8 @@ describe("organization assignments", () => {
     expect(report.managers[1]?.teamLeaderCount).toBe(4);
     expect(report.managers[1]?.recruiterCount).toBe(30);
     expect(report.managers[2]?.realName).toBe("Snezana Arsic");
-    expect(report.managers[2]?.teamLeaderCount).toBe(5);
-    expect(report.managers[2]?.recruiterCount).toBe(28);
+    expect(report.managers[2]?.teamLeaderCount).toBe(3);
+    expect(report.managers[2]?.recruiterCount).toBe(26);
     expect(report.offices.find((office) => office.code === "nis")?.managerCount).toBe(2);
     expect(report.teamLeaders.map((leader) => leader.fullName)).toEqual([
       "Ema Ross",
@@ -70,9 +71,7 @@ describe("organization assignments", () => {
       "Hunter Davis",
       "Paul Allen",
       "Riley Freeman",
-      "Derrick Adams",
       "Diego Alvarez",
-      "Luca Davis",
       "Peter Cook",
       "Zack Barron",
     ]);

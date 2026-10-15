@@ -89,11 +89,9 @@ export const DEFAULT_HIERARCHY: Hierarchy = {
         {
           ...person("Stacy Adams", "Snezana Arsic"),
           teams: [
-            team("Derrick Adams", ["Kevin Smith", "Luke Adams", "Shawn Michaels", "Sophia Key", "Logan Fisher", "Michael Reed"], "Stefan Lilic"),
-            team("Diego Alvarez", ["Gary Reed", "Gabriela Louis", "Noah Davis", "Sam Ford", "Gigi Baker", "Justin Weembly"], "Teodor Mitrovic"),
-            team("Luca Davis", ["Jenny McQueen", "Levi Taylor", "Tom Ford", "Ryan Butler", "Jason Boyd"], "Jovan Mitic"),
-            team("Peter Cook", ["Jerry Miller"], "Nikola Mitic"),
-            team("Zack Barron", ["Freddie White", "Nolan Smith", "Sonny Hayes", "Victor Evans", "Larry Davis"], "Aleksa Jeremic"),
+            team("Diego Alvarez", ["Gary Reed", "Gabriela Louis", "Noah Davis", "Sam Ford", "Justin Weembly", "Gigi Baker"], "Teodor Mitrovic"),
+            team("Peter Cook", ["Ryan Butler", "Logan Fisher", "Michael Reed", "Jerry Miller", "Jason Boyd"], "Nikola Mitic"),
+            team("Zack Barron", ["Sonny Hayes", "Freddie White", "Nolan Smith", "Victor Evans", "Larry Davis", "Sophia Key", "Shawn Michaels", "Kevin Smith", "Tom Ford", "Jenny McQueen", "Luca Davis", "Levi Taylor"], "Aleksa Jeremic"),
           ],
         },
       ],
