@@ -186,6 +186,17 @@ describe("slack recruiting ingestion", () => {
     expect(db.records).toHaveLength(0);
   });
 
+  it("keeps a tagged recruiter when other people reply without a recruiter link", async () => {
+    const { db, ingest, cody } = await harness();
+    const ts = tsFor("2026-04-02");
+    await ingest(replyEvent({ eventId: "EvChat", text: "ajde", ts: `${ts}.2`, threadTs: ts, user: "UCHATTER" }));
+    const result = await ingest(
+      parentEvent({ eventId: "EvParent", text: "Jane Doe", ts, blocks: mentionBlocks("UCODY") }),
+    );
+    expect(result.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+  });
+
   it("flags an unknown Slack user and does not create a recruiter", async () => {
     const { db, ingest, repo } = await harness();
     const before = db.recruiters.length;

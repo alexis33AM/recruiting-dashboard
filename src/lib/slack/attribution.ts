@@ -31,12 +31,11 @@ export function decideAttribution(input: {
 
   const mentions = unique(input.mentionUserIds);
   const replies = unique(input.replyUserIds);
-  const involved = unique([...mentions, ...replies]);
-  const unmapped = involved.filter((userId) => classify(userId, input).kind === "unmapped");
-  if (unmapped.length > 0) {
-    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmapped };
+  const unmappedMentions = mentions.filter((userId) => classify(userId, input).kind === "unmapped");
+  if (unmappedMentions.length > 0) {
+    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedMentions };
   }
-  const broken = involved.filter((userId) => classify(userId, input).kind === "broken");
+  const broken = unique([...mentions, ...replies]).filter((userId) => classify(userId, input).kind === "broken");
   if (broken.length > 0) {
     return { status: "pending_review", reason: "broken_mapping", userIds: broken };
   }
@@ -49,7 +48,18 @@ export function decideAttribution(input: {
   if (mentioned.ids.length === 1 && replied.ids.length === 1 && mentioned.ids[0] !== replied.ids[0]) {
     return { status: "pending_review", reason: "conflicting_evidence", userIds: unique([...mentions, ...replies]) };
   }
-  const chosen = mentioned.ids[0] ?? replied.ids[0] ?? null;
+  if (mentioned.ids.length === 1) {
+    if (mentioned.inactive) {
+      return { status: "pending_review", reason: "inactive_recruiter", userIds: mentions };
+    }
+    return { status: "candidate", recruiterId: mentioned.ids[0] ?? "", reason: "mention" };
+  }
+
+  const unmappedReplies = replies.filter((userId) => classify(userId, input).kind === "unmapped");
+  if (unmappedReplies.length > 0) {
+    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedReplies };
+  }
+  const chosen = replied.ids[0] ?? null;
   if (!chosen) {
     return { status: "pending_attribution", reason: "no_recruiter", userIds: [] };
   }
