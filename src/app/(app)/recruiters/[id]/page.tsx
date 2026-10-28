@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { captureLoadError } from "@/lib/recruiting/load";
 import { getRecruitingService } from "@/lib/recruiting/server";
 import { getSlackRepository } from "@/lib/slack/repository";
+import { hydrateSharedState } from "@/lib/slack/shared-store";
 import type { DriverRecordListItem, Recruiter } from "@/lib/recruiting/types";
 
 export const metadata: Metadata = {
@@ -22,6 +23,7 @@ export default async function RecruiterDetailPage({
 }) {
   const { id } = await params;
   await connection();
+  await hydrateSharedState();
   let error: unknown;
   let recruiter: Recruiter | null = null;
   let records: DriverRecordListItem[] = [];

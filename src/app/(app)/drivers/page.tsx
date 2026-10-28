@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { getRecruitingService } from "@/lib/recruiting/server";
+import { hydrateSharedState } from "@/lib/slack/shared-store";
 
 export const metadata: Metadata = {
   title: "Drivers",
@@ -15,6 +16,7 @@ export const metadata: Metadata = {
 
 export default async function DriversPage() {
   await connection();
+  await hydrateSharedState();
   let error: unknown;
   let records: Awaited<ReturnType<Awaited<ReturnType<typeof getRecruitingService>>["listDriverRecords"]>> = [];
   try {

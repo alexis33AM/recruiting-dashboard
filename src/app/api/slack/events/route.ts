@@ -1,5 +1,6 @@
 import { readSlackConfig } from "@/lib/slack/config";
 import { ingestSlackCallback } from "@/lib/slack/ingest";
+import { hydrateSharedState, persistSharedState } from "@/lib/slack/shared-store";
 import { parseSlackBody } from "@/lib/slack/parse-event";
 import { allowSlackRequest } from "@/lib/slack/rate-limit";
 import { createServerSlackDeps } from "@/lib/slack/server-deps";
@@ -45,7 +46,17 @@ export async function POST(request: Request) {
     return Response.json({ challenge: parsed.challenge }, { headers: { "cache-control": "no-store" } });
   }
 
+  await hydrateSharedState();
   const result = await ingestSlackCallback(payload, createServerSlackDeps());
+  if (result.processingStatus && result.processingStatus !== "ignored") {
+    try {
+      await persistSharedState();
+    } catch (error) {
+      console.error("[slack] shared state could not be saved", error instanceof Error ? error.name : "error");
+      return Response.json({ ok: false }, { status: 500, headers: { "cache-control": "no-store" } });
+    }
+  }
+  console.info("[slack] accepted", result.processingStatus ?? "none");
   return Response.json(
     { ok: result.statusCode < 400 },
     { status: result.statusCode, headers: { "cache-control": "no-store" } },

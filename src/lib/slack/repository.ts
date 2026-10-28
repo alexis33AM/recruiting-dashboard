@@ -43,11 +43,48 @@ export function dedupeKey(teamId: string, channelId: string, parentTs: string): 
   return `${teamId}:${channelId}:${parentTs}`;
 }
 
-export function createSlackRepository(): SlackRepository {
-  const receipts: SlackReceipt[] = [];
-  const intakes: SlackIntake[] = [];
-  const replies: SlackReply[] = [];
-  const identities: SlackIdentity[] = [];
+export type SlackMemory = {
+  receipts: SlackReceipt[];
+  intakes: SlackIntake[];
+  replies: SlackReply[];
+  identities: SlackIdentity[];
+};
+
+const slackGlobal = globalThis as typeof globalThis & {
+  __slackRepository?: SlackRepository;
+  __slackMemory?: SlackMemory;
+};
+
+function slackMemory(): SlackMemory {
+  if (!slackGlobal.__slackMemory) {
+    slackGlobal.__slackMemory = { receipts: [], intakes: [], replies: [], identities: [] };
+  }
+  return slackGlobal.__slackMemory;
+}
+
+export function readSlackMemory(): SlackMemory {
+  const memory = slackMemory();
+  return {
+    receipts: [...memory.receipts],
+    intakes: [...memory.intakes],
+    replies: [...memory.replies],
+    identities: [...memory.identities],
+  };
+}
+
+export function replaceSlackMemory(next: SlackMemory) {
+  const memory = slackMemory();
+  memory.receipts.splice(0, memory.receipts.length, ...next.receipts);
+  memory.intakes.splice(0, memory.intakes.length, ...next.intakes);
+  memory.replies.splice(0, memory.replies.length, ...next.replies);
+  memory.identities.splice(0, memory.identities.length, ...next.identities);
+}
+
+export function createSlackRepository(shared: SlackMemory | null = null): SlackRepository {
+  const receipts = shared?.receipts ?? [];
+  const intakes = shared?.intakes ?? [];
+  const replies = shared?.replies ?? [];
+  const identities = shared?.identities ?? [];
 
   function blankIntake(input: {
     teamId: string;
@@ -206,17 +243,15 @@ export function createSlackRepository(): SlackRepository {
   };
 }
 
-const globalStore = globalThis as typeof globalThis & {
-  __slackRepository?: SlackRepository;
-};
-
 export function getSlackRepository(): SlackRepository {
-  if (!globalStore.__slackRepository) {
-    globalStore.__slackRepository = createSlackRepository();
+  const memory = slackMemory();
+  if (!slackGlobal.__slackRepository) {
+    slackGlobal.__slackRepository = createSlackRepository(memory);
   }
-  return globalStore.__slackRepository;
+  return slackGlobal.__slackRepository;
 }
 
 export function resetSlackRepositoryForTests() {
-  delete globalStore.__slackRepository;
+  delete slackGlobal.__slackRepository;
+  delete slackGlobal.__slackMemory;
 }

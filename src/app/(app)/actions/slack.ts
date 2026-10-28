@@ -9,6 +9,7 @@ import { getLocalRecruitingAccess } from "@/lib/recruiting/local-store";
 import { mapSlackUser, resolveSlackIntake } from "@/lib/slack/admin";
 import { readSlackConfig } from "@/lib/slack/config";
 import { createServerSlackDeps } from "@/lib/slack/server-deps";
+import { hydrateSharedState, persistSharedState } from "@/lib/slack/shared-store";
 import { assertIpAllowed } from "@/lib/security/request-access";
 
 export type SlackActionState = {
@@ -50,6 +51,7 @@ export async function mapSlackUserAction(
   try {
     const denied = await authorize();
     if (denied) return denied;
+    await hydrateSharedState();
     const loaded = readSlackConfig();
     const teamId = formString(formData, "team_id") || (loaded.ok ? loaded.config.teamId : "");
     if (!teamId) {
@@ -63,6 +65,7 @@ export async function mapSlackUserAction(
       recruiterId: disposition === "recruiter" ? formString(formData, "recruiter_id") : null,
     });
     if (!result.ok) return { ok: false, message: result.message };
+    await persistSharedState();
     refresh();
     return { ok: true, message: "Slack user linked. Pending events were checked again." };
   } catch (error) {
@@ -77,6 +80,7 @@ export async function resolveSlackIntakeAction(
   try {
     const denied = await authorize();
     if (denied) return denied;
+    await hydrateSharedState();
     const driverName = [formString(formData, "first_name"), formString(formData, "last_name")].filter(Boolean).join(" ");
     const result = await resolveSlackIntake(createServerSlackDeps(), {
       intakeId: formString(formData, "intake_id"),
@@ -88,6 +92,7 @@ export async function resolveSlackIntakeAction(
       reportingDate: formString(formData, "reporting_date") || null,
     });
     if (!result.ok) return { ok: false, message: result.message };
+    await persistSharedState();
     refresh();
     return { ok: true, message: "Slack event updated." };
   } catch (error) {

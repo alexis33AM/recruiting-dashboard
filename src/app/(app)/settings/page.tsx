@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { isOrganizationTimezoneConfigured, getOrganizationTimezone } from "@/lib/config/organization";
 import { paidPolicy } from "@/lib/metrics/paid-policy";
 import { readSlackAdminSnapshot } from "@/lib/slack/admin";
+import { hydrateSharedState } from "@/lib/slack/shared-store";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
 
 export default async function SettingsPage() {
   await connection();
+  await hydrateSharedState();
   const timezoneConfigured = isOrganizationTimezoneConfigured();
   const timezone = getOrganizationTimezone();
   const slack = await readSlackAdminSnapshot();

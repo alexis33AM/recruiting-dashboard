@@ -105,7 +105,7 @@ This repository does not create the Cloudflare rule.
 
 Set the environment variables above for Production. Redeploy after changing them. Point the Slack request URL at the production host. Confirm `NEXT_PUBLIC_ORG_TIMEZONE` before expecting automatic reporting dates.
 
-Process-local data is not shared across serverless instances and does not survive a cold start. Pending Slack events and new driver records created through Slack can disappear on the next instance. That is the same store the recruiting screens already use. A durable database is not part of this repository.
+Slack events and the driver records they create are stored in a private Vercel Blob, `slack/state.json`, so Settings and Drivers on any server see the same pending events. The leaderboard sheet is separate and is not changed by Slack. A full recruiting database is still not part of this repository. The Blob store must be connected to the Vercel project or those screens stay empty.
 
 ## Tests to run after setup
 
