@@ -1,0 +1,343 @@
+import type { RecruitingDataAccess } from "@/lib/recruiting/data-access";
+import type { RecruitingService } from "@/lib/recruiting/operations";
+import type { Recruiter } from "@/lib/recruiting/types";
+import { decideAttribution } from "@/lib/slack/attribution";
+import { parseSlackCommand } from "@/lib/slack/commands";
+import { matchDriverPeople, parseConfirmedDriverName, parseDriverName, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
+import { feedbackContent } from "@/lib/slack/feedback";
+import { commitSlackLifecycle } from "@/lib/slack/lifecycle";
+import { isBotMessage, mentionsOn } from "@/lib/slack/parse-event";
+import type { SlackRepository } from "@/lib/slack/repository";
+import { calendarDateFromSlackTs } from "@/lib/slack/reporting-date";
+import type { NormalizedSlackMessage, SlackIntake, SlackProcessingStatus, SlackReply, SlackRuntime } from "@/lib/slack/types";
+
+export type SlackDeps = {
+  db: RecruitingDataAccess;
+  service: RecruitingService;
+  repo: SlackRepository;
+  runtime: SlackRuntime;
+};
+
+export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Promise<void> {
+  const now = deps.runtime.now().toISOString();
+  if (!intake.threadFetchedAt) {
+    const fetched = await deps.runtime.fetchReplies({ channel: intake.channelId, threadTs: intake.parentTs });
+    if (!fetched.ok) {
+      intake.status = "pending_review";
+      intake.reason = "thread_history_unavailable";
+      intake.error = fetched.error;
+      intake.updatedAt = now;
+      deps.repo.saveIntake(intake);
+      return;
+    }
+    for (const message of fetched.messages) {
+      if (message.ts === intake.parentTs || isBotMessage(message) || isCommandOrEmpty(message)) continue;
+      deps.repo.upsertReply(replyFromMessage(intake, message));
+    }
+    intake.threadFetchedAt = now;
+  }
+
+  const replies = deps.repo
+    .listReplies(intake.teamId, intake.channelId, intake.parentTs)
+    .filter((reply) => !reply.botId);
+  const recruiters = await deps.db.listRecruiters();
+  await applyCommands(deps, intake, replies, recruiters, now);
+  if (intake.status === "ignored" || intake.status === "processed") {
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+
+  const conversational = replies.filter((reply) => !parseSlackCommand(reply.text));
+  const mentionIds = unique([...intake.mentionUserIds, ...conversational.flatMap((reply) => reply.mentionUserIds)]);
+  const replyAuthorIds = conversational.flatMap((reply) => (reply.userId ? [reply.userId] : []));
+  const evidenceIds = unique([...mentionIds, ...replyAuthorIds]);
+  for (const userId of evidenceIds) deps.repo.ensureUnmapped(intake.teamId, userId, now);
+  intake.evidenceUserIds = evidenceIds;
+
+  const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
+  const attribution = decideAttribution({
+    mentionUserIds: mentionIds,
+    replyUserIds: replyAuthorIds,
+    identities,
+    recruiters,
+    confirmedRecruiterId: intake.confirmedRecruiterId,
+  });
+  if (attribution.status === "candidate") {
+    intake.suggestedRecruiterId = attribution.recruiterId;
+    intake.recruiterId = attribution.recruiterId;
+  } else if (attribution.reason !== "no_recruiter") {
+    intake.recruiterId = null;
+    intake.suggestedRecruiterId = null;
+    intake.status = attribution.status;
+    intake.reason = attribution.reason;
+    intake.error = null;
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  } else {
+    intake.recruiterId = null;
+    intake.suggestedRecruiterId = null;
+  }
+
+  const people = await deps.db.listPeople();
+  const driver = resolveDriver(intake, people);
+  if (driver.kind === "pending") {
+    intake.status = "pending_driver_match";
+    intake.reason = driver.reason;
+    intake.error = null;
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+
+  const reportingDate = intake.confirmedReportingDate ?? calendarDateFromSlackTs(intake.parentTs, deps.runtime.timeZone);
+  if (!reportingDate) {
+    intake.status = "pending_review";
+    intake.reason = "reporting_date_unavailable";
+    intake.error = null;
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+  intake.reportingDate = reportingDate;
+
+  if (intake.driverRecordId && intake.outcome) {
+    intake.status = "processed";
+    intake.reason = null;
+    intake.error = null;
+    intake.processedAt = intake.processedAt ?? now;
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+
+  const committed = await commitSlackLifecycle(deps.db, deps.service, {
+    personId: driver.personId,
+    driverName: driver.driverName,
+    recruiterId: intake.recruiterId,
+    reportingDate,
+    channelId: intake.channelId,
+    parentTs: intake.parentTs,
+    policy: deps.runtime.recordPolicy,
+    explicitlyConfirmedRecruiter: Boolean(intake.confirmedRecruiterId),
+    explicitlyConfirmedDriver: Boolean(intake.confirmedPersonId || intake.confirmedDriverName),
+  });
+  if (committed.ok) {
+    intake.status = "processed";
+    intake.reason = null;
+    intake.error = null;
+    intake.outcome = committed.outcome;
+    intake.driverRecordId = committed.driverRecordId;
+    intake.personId = committed.personId;
+    intake.recruiterId = committed.recruiterId;
+    intake.reportingDate = reportingDate;
+    intake.processedAt = now;
+  } else if ("pending" in committed) {
+    intake.status = statusForReason(committed.reason);
+    intake.reason = committed.reason;
+    intake.error = null;
+  } else {
+    intake.status = "failed";
+    intake.reason = "database_error";
+    intake.error = committed.error;
+  }
+  intake.updatedAt = now;
+  deps.repo.saveIntake(intake);
+}
+
+export async function publishIntakeFeedback(deps: SlackDeps, intake: SlackIntake): Promise<void> {
+  const recruiters = await deps.db.listRecruiters();
+  const recruiterName = recruiters.find((recruiter) => recruiter.id === intake.recruiterId)?.stage_name ?? null;
+  const content = feedbackContent(intake, recruiterName);
+  if (!content || intake.feedbackKey === content.key) return;
+  const result = await deps.runtime.postMessage({
+    channel: intake.channelId,
+    threadTs: intake.parentTs,
+    text: content.text,
+  });
+  if (result.ok) {
+    intake.feedbackKey = content.key;
+    intake.feedbackError = null;
+  } else if (result.error === "rate_limited") {
+    intake.feedbackError = "rate_limited";
+  } else {
+    intake.feedbackKey = content.key;
+    intake.feedbackError = result.error ?? "post_failed";
+  }
+  intake.updatedAt = deps.runtime.now().toISOString();
+  deps.repo.saveIntake(intake);
+}
+
+function resolveDriver(
+  intake: SlackIntake,
+  people: Awaited<ReturnType<RecruitingDataAccess["listPeople"]>>,
+): { kind: "ready"; personId: string | null; driverName: DriverName | null } | { kind: "pending"; reason: string } {
+  if (intake.confirmedPersonId) {
+    const person = people.find((row) => row.id === intake.confirmedPersonId);
+    if (!person) return { kind: "pending", reason: "ambiguous_driver" };
+    const phones = phoneConflicts(people, intake.messageText, person.id);
+    if (phones.length > 0) return { kind: "pending", reason: "ambiguous_driver" };
+    return { kind: "ready", personId: person.id, driverName: null };
+  }
+  const name = intake.confirmedDriverName ?? parseDriverName(intake.messageText);
+  if (!name) return { kind: "pending", reason: "unrecognized_driver" };
+  const matched = matchDriverPeople(people, name);
+  if (matched.status === "ambiguous") return { kind: "pending", reason: "ambiguous_driver" };
+  if (matched.status === "similar") return { kind: "pending", reason: "similar_driver" };
+  const personId = matched.status === "unique" ? matched.personId : null;
+  const phones = phoneConflicts(people, intake.messageText, personId);
+  if (phones.length > 0) return { kind: "pending", reason: "ambiguous_driver" };
+  return { kind: "ready", personId, driverName: personId ? null : name };
+}
+
+async function applyCommands(
+  deps: SlackDeps,
+  intake: SlackIntake,
+  replies: SlackReply[],
+  recruiters: Recruiter[],
+  now: string,
+) {
+  const ordered = [...replies].sort((left, right) => (left.ts < right.ts ? -1 : 1));
+  for (const reply of ordered) {
+    if (!reply.userId) continue;
+    const command = parseSlackCommand(reply.text);
+    if (!command || intake.appliedCommandTs.includes(reply.ts)) continue;
+    const author = deps.repo.findIdentity(intake.teamId, reply.userId);
+    const authorIsActive =
+      author?.disposition === "recruiter" &&
+      recruiters.some((recruiter) => recruiter.id === author.recruiterId && recruiter.is_active);
+    if (!authorIsActive) {
+      deps.repo.ensureUnmapped(intake.teamId, reply.userId, now);
+      continue;
+    }
+
+    if (command.kind === "ignore") {
+      if (intake.status === "processed") {
+        intake.editNote = "Ignore was requested after the record was written. The statistical record was kept.";
+      } else {
+        intake.status = "ignored";
+        intake.reason = "ignored_by_recruiter";
+      }
+      intake.appliedCommandTs.push(reply.ts);
+      continue;
+    }
+
+    if (
+      (command.kind === "confirm_recruiter" || command.kind === "correct_recruiter") &&
+      intake.status !== "processed"
+    ) {
+      const recruiterId = activeRecruiterId(deps, intake.teamId, command.slackUserId, recruiters, now);
+      if (!recruiterId) continue;
+      intake.confirmedRecruiterId = recruiterId;
+      intake.confirmedBySlackUserId = reply.userId;
+      intake.appliedCommandTs.push(reply.ts);
+      continue;
+    }
+
+    if ((command.kind === "confirm_driver" || command.kind === "correct_driver") && intake.status !== "processed") {
+      const name = parseConfirmedDriverName(command.rawName);
+      if (!name) continue;
+      intake.confirmedDriverName = name;
+      intake.confirmedPersonId = null;
+      intake.confirmedBySlackUserId = reply.userId;
+      intake.appliedCommandTs.push(reply.ts);
+      continue;
+    }
+
+    if (command.kind === "confirm_date" && intake.status !== "processed") {
+      intake.confirmedReportingDate = command.date;
+      intake.appliedCommandTs.push(reply.ts);
+      continue;
+    }
+
+    if (intake.status !== "processed" || !intake.driverRecordId || intake.outcome === "same_record_return") {
+      intake.reason = "correction_refused";
+      intake.appliedCommandTs.push(reply.ts);
+      continue;
+    }
+
+    try {
+      if (command.kind === "correct_recruiter") {
+        const recruiterId = activeRecruiterId(deps, intake.teamId, command.slackUserId, recruiters, now);
+        if (!recruiterId) {
+          intake.reason = "correction_refused";
+          intake.appliedCommandTs.push(reply.ts);
+          continue;
+        }
+        const fromId = intake.recruiterId;
+        await deps.db.correctUnhiredArrival({ record_id: intake.driverRecordId, recruiter_id: recruiterId });
+        intake.recruiterId = recruiterId;
+        intake.corrections.push({ at: now, bySlackUserId: reply.userId, field: "recruiter", fromId, toId: recruiterId });
+        intake.reason = "correction_applied";
+      } else if (command.kind === "correct_driver") {
+        const name = parseConfirmedDriverName(command.rawName);
+        const people = await deps.db.listPeople();
+        const matched = name ? matchDriverPeople(people, name) : null;
+        if (!matched || matched.status !== "unique") {
+          intake.reason = "correction_refused";
+          intake.appliedCommandTs.push(reply.ts);
+          continue;
+        }
+        const fromId = intake.personId;
+        await deps.db.correctUnhiredArrival({ record_id: intake.driverRecordId, person_id: matched.personId });
+        intake.personId = matched.personId;
+        intake.corrections.push({
+          at: now,
+          bySlackUserId: reply.userId,
+          field: "person",
+          fromId,
+          toId: matched.personId,
+        });
+        intake.reason = "correction_applied";
+      }
+      intake.appliedCommandTs.push(reply.ts);
+    } catch {
+      intake.reason = "correction_refused";
+      intake.appliedCommandTs.push(reply.ts);
+    }
+  }
+}
+
+function activeRecruiterId(
+  deps: SlackDeps,
+  teamId: string,
+  slackUserId: string,
+  recruiters: Recruiter[],
+  now: string,
+): string | null {
+  deps.repo.ensureUnmapped(teamId, slackUserId, now);
+  const identity = deps.repo.findIdentity(teamId, slackUserId);
+  if (!identity || identity.disposition !== "recruiter" || !identity.recruiterId) return null;
+  const recruiter = recruiters.find((row) => row.id === identity.recruiterId);
+  return recruiter?.is_active ? recruiter.id : null;
+}
+
+function replyFromMessage(intake: SlackIntake, message: NormalizedSlackMessage): SlackReply {
+  return {
+    teamId: intake.teamId,
+    channelId: intake.channelId,
+    ts: message.ts,
+    threadTs: intake.parentTs,
+    userId: message.userId,
+    botId: message.botId,
+    text: message.text,
+    mentionUserIds: mentionsOn(message),
+  };
+}
+
+function isCommandOrEmpty(message: NormalizedSlackMessage): boolean {
+  return message.text.trim().length === 0;
+}
+
+function statusForReason(reason: string): SlackProcessingStatus {
+  if (reason === "no_recruiter" || reason === "unknown_slack_user") return "pending_attribution";
+  if (reason === "unrecognized_driver" || reason === "ambiguous_driver" || reason === "similar_driver") {
+    return "pending_driver_match";
+  }
+  return "pending_review";
+}
+
+function unique(values: string[]): string[] {
+  return [...values.filter((value, index) => values.indexOf(value) === index)];
+}

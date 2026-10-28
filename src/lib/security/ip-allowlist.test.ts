@@ -118,6 +118,22 @@ describe("ip allowlist", () => {
     expect(decision.reason).toBe("development-local");
   });
 
+  it("does not apply the office allowlist to the Slack events path", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("ALLOWED_IPS", "1.2.3.4");
+    vi.stubEnv("IP_HEADER_TRUST", "");
+
+    const response = proxy(
+      new NextRequest("http://stats.fleetlys.com/api/slack/events", {
+        method: "POST",
+        headers: { "x-real-ip": "203.0.113.9" },
+      }),
+    );
+
+    expect(response.status).not.toBe(403);
+  });
+
   it("returns 403 from the proxy without revealing the allowlist", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("VERCEL", "1");

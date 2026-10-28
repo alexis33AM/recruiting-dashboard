@@ -411,6 +411,62 @@ export function createMemoryRecruitingAccess(options?: {
         release();
       }
     },
+
+    async correctUnhiredArrival(input) {
+      const record = records.find((row) => row.id === input.record_id);
+      if (!record) {
+        throw new Error("statistical driver record not found");
+      }
+      if (record.hired_on) {
+        throw new Error("record already hired");
+      }
+      if (episodes.some((episode) => episode.driver_record_id === record.id)) {
+        throw new Error("invalid employment dates");
+      }
+      if (milestones.some((milestone) => milestone.driver_record_id === record.id)) {
+        throw new Error("drug test + first load bonus already recorded for this statistical record");
+      }
+      if (input.recruiter_id && input.recruiter_id !== record.recruiter_id) {
+        const recruiter = recruiters.find((row) => row.id === input.recruiter_id);
+        if (!recruiter?.is_active) {
+          throw new BusinessError(
+            "inactive_recruiter",
+            "This recruiter is inactive and cannot be selected for a new record.",
+          );
+        }
+        record.recruiter_id = input.recruiter_id;
+      }
+      if (input.person_id && input.person_id !== record.person_id) {
+        const person = people.find((row) => row.id === input.person_id);
+        if (!person) {
+          throw new Error("person not found");
+        }
+        if (
+          records.some(
+            (row) => row.id !== record.id && row.person_id === person.id && isRecordActive(row),
+          )
+        ) {
+          throw new Error("person already has an Active statistical driver record");
+        }
+        const prior = records.filter((row) => row.id !== record.id && row.person_id === person.id);
+        if (prior.length > 0) {
+          const ended = latestEnded(person.id);
+          if (!ended?.ended_on) {
+            throw new Error("cannot create another statistical record without a prior employment end date");
+          }
+          if (!record.arrived_on) {
+            throw new Error("a new statistical record after prior employment requires arrived_on to measure the rehire gap");
+          }
+          const { routing } = classifyReturn(ended.ended_on, record.arrived_on);
+          if (routing === "same_record") {
+            throw new Error("return must continue statistical record");
+          }
+        }
+        record.person_id = person.id;
+      }
+      record.updated_at = nowIso();
+      record.updated_by = "slack";
+    },
   };
 
   function insertEpisode(

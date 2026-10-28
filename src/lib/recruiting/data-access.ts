@@ -43,4 +43,9 @@ export type RecruitingDataAccess = {
   hire(input: HireInput): Promise<void>;
   endEmployment(input: EndEmploymentInput): Promise<void>;
   recordDrugTestFirstLoad(input: RecordDrugTestFirstLoadInput): Promise<DrugTestFirstLoadBonus>;
+  correctUnhiredArrival(input: {
+    record_id: string;
+    recruiter_id?: string;
+    person_id?: string;
+  }): Promise<void>;
 };

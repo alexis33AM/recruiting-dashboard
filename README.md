@@ -20,6 +20,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 `npm run dev` allows local access without an IP allowlist. Production does not. Set `ALLOWED_IPS` in the host's environment (Vercel project settings, or the production env file) to a comma-separated list of IPv4/IPv6 addresses. On Vercel, leave `IP_HEADER_TRUST` unset so the app uses Vercel's client IP headers. If that variable is missing or empty in production, every request is denied. See `.env.example`. Do not commit `.env` or real addresses.
 
+Slack setup, including the webhook path that must stay reachable when the dashboard is IP-restricted, is in [DEPLOYMENT.md](DEPLOYMENT.md). The Slack app and Cloudflare are not configured by this repository.
+
 ## Scripts
 
 ```bash

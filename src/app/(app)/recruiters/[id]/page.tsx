@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { SetupNotice, TextLink } from "@/components/recruiting/setup-notice";
 import { DenseTable } from "@/components/recruiting/form-ui";
@@ -7,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { captureLoadError } from "@/lib/recruiting/load";
 import { getRecruitingService } from "@/lib/recruiting/server";
+import { getSlackRepository } from "@/lib/slack/repository";
 import type { DriverRecordListItem, Recruiter } from "@/lib/recruiting/types";
 
 export const metadata: Metadata = {
@@ -19,6 +21,7 @@ export default async function RecruiterDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await connection();
   let error: unknown;
   let recruiter: Recruiter | null = null;
   let records: DriverRecordListItem[] = [];
@@ -29,6 +32,11 @@ export default async function RecruiterDetailPage({
   } catch (caught) {
     error = captureLoadError(caught);
   }
+
+  const slackIds = getSlackRepository()
+    .listIdentities()
+    .filter((identity) => identity.recruiterId === id && identity.disposition === "recruiter")
+    .map((identity) => identity.slackUserId);
 
   if (!recruiter) {
     return (
@@ -50,6 +58,10 @@ export default async function RecruiterDetailPage({
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">Email</dt>
           <dd>{recruiter.email ?? "—"}</dd>
+        </div>
+        <div className="flex justify-between gap-4">
+          <dt className="text-muted-foreground">Slack user IDs</dt>
+          <dd className="text-right font-mono text-xs">{slackIds.length > 0 ? slackIds.join(", ") : "—"}</dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">Status</dt>

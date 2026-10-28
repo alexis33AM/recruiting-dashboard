@@ -1,0 +1,96 @@
+import type { SlackIdentity } from "@/lib/slack/types";
+
+export type AttributionDecision =
+  | { status: "candidate"; recruiterId: string; reason: "mention" | "reply" | "confirmed" }
+  | { status: "pending_attribution"; reason: "no_recruiter" | "unknown_slack_user"; userIds: string[] }
+  | {
+      status: "pending_review";
+      reason: "multiple_recruiters" | "conflicting_evidence" | "inactive_recruiter" | "broken_mapping";
+      userIds: string[];
+    };
+
+type RecruiterRef = { id: string; is_active: boolean };
+
+export function decideAttribution(input: {
+  mentionUserIds: readonly string[];
+  replyUserIds: readonly string[];
+  identities: readonly SlackIdentity[];
+  recruiters: readonly RecruiterRef[];
+  confirmedRecruiterId: string | null;
+}): AttributionDecision {
+  if (input.confirmedRecruiterId) {
+    const recruiter = input.recruiters.find((row) => row.id === input.confirmedRecruiterId);
+    if (!recruiter) {
+      return { status: "pending_review", reason: "broken_mapping", userIds: [] };
+    }
+    if (!recruiter.is_active) {
+      return { status: "pending_review", reason: "inactive_recruiter", userIds: [] };
+    }
+    return { status: "candidate", recruiterId: recruiter.id, reason: "confirmed" };
+  }
+
+  const mentions = unique(input.mentionUserIds);
+  const replies = unique(input.replyUserIds);
+  const involved = unique([...mentions, ...replies]);
+  const unmapped = involved.filter((userId) => classify(userId, input).kind === "unmapped");
+  if (unmapped.length > 0) {
+    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmapped };
+  }
+  const broken = involved.filter((userId) => classify(userId, input).kind === "broken");
+  if (broken.length > 0) {
+    return { status: "pending_review", reason: "broken_mapping", userIds: broken };
+  }
+
+  const mentioned = recruiterIds(mentions, input);
+  const replied = recruiterIds(replies, input);
+  if (mentioned.ids.length > 1 || replied.ids.length > 1) {
+    return { status: "pending_review", reason: "multiple_recruiters", userIds: unique([...mentions, ...replies]) };
+  }
+  if (mentioned.ids.length === 1 && replied.ids.length === 1 && mentioned.ids[0] !== replied.ids[0]) {
+    return { status: "pending_review", reason: "conflicting_evidence", userIds: unique([...mentions, ...replies]) };
+  }
+  const chosen = mentioned.ids[0] ?? replied.ids[0] ?? null;
+  if (!chosen) {
+    return { status: "pending_attribution", reason: "no_recruiter", userIds: [] };
+  }
+  const inactive = mentioned.inactive || replied.inactive;
+  if (inactive) {
+    return { status: "pending_review", reason: "inactive_recruiter", userIds: unique([...mentions, ...replies]) };
+  }
+  return {
+    status: "candidate",
+    recruiterId: chosen,
+    reason: mentioned.ids.length === 1 ? "mention" : "reply",
+  };
+}
+
+function recruiterIds(userIds: string[], input: { identities: readonly SlackIdentity[]; recruiters: readonly RecruiterRef[] }) {
+  const ids: string[] = [];
+  let inactive = false;
+  for (const userId of userIds) {
+    const classified = classify(userId, input);
+    if (classified.kind === "active" || classified.kind === "inactive") {
+      if (!ids.includes(classified.recruiterId)) ids.push(classified.recruiterId);
+      if (classified.kind === "inactive") inactive = true;
+    }
+  }
+  return { ids, inactive };
+}
+
+function classify(
+  userId: string,
+  input: { identities: readonly SlackIdentity[]; recruiters: readonly RecruiterRef[] },
+): { kind: "active"; recruiterId: string } | { kind: "inactive"; recruiterId: string } | { kind: "unmapped" } | { kind: "not_recruiter" } | { kind: "broken" } {
+  const identity = input.identities.find((row) => row.slackUserId === userId);
+  if (!identity || identity.disposition === "unmapped") return { kind: "unmapped" };
+  if (identity.disposition === "not_recruiter") return { kind: "not_recruiter" };
+  if (!identity.recruiterId) return { kind: "broken" };
+  const recruiter = input.recruiters.find((row) => row.id === identity.recruiterId);
+  if (!recruiter) return { kind: "broken" };
+  if (!recruiter.is_active) return { kind: "inactive", recruiterId: recruiter.id };
+  return { kind: "active", recruiterId: recruiter.id };
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)];
+}

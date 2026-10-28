@@ -26,6 +26,10 @@ function seedRoster(access: LocalRecruitingAccess) {
   }
 }
 
+export function resetLocalRecruitingAccessForTests() {
+  delete globalStore.__recruitingAccess;
+}
+
 export function getLocalRecruitingAccess() {
   if (!globalStore.__recruitingAccess) {
     globalStore.__recruitingAccess = createMemoryRecruitingAccess({ authorized: true, role: "admin" });

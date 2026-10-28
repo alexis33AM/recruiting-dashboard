@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 
+import { SlackAdminPanel } from "@/components/recruiting/slack-admin-panel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
 import { isOrganizationTimezoneConfigured, getOrganizationTimezone } from "@/lib/config/organization";
 import { paidPolicy } from "@/lib/metrics/paid-policy";
+import { readSlackAdminSnapshot } from "@/lib/slack/admin";
 
 export const metadata: Metadata = {
   title: "Settings",
 };
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  await connection();
   const timezoneConfigured = isOrganizationTimezoneConfigured();
   const timezone = getOrganizationTimezone();
+  const slack = await readSlackAdminSnapshot();
 
   return (
     <>
@@ -66,6 +71,9 @@ export default function SettingsPage() {
             </p>
           </CardContent>
         </Card>
+      </div>
+      <div className="mt-3">
+        <SlackAdminPanel snapshot={slack} />
       </div>
     </>
   );

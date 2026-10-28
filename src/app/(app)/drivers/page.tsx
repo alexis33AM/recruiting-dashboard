@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { SetupNotice, PrimaryLink } from "@/components/recruiting/setup-notice";
 import { DenseTable } from "@/components/recruiting/form-ui";
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 };
 
 export default async function DriversPage() {
+  await connection();
   let error: unknown;
   let records: Awaited<ReturnType<Awaited<ReturnType<typeof getRecruitingService>>["listDriverRecords"]>> = [];
   try {
