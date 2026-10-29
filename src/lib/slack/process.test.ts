@@ -324,6 +324,46 @@ describe("slack recruiting ingestion", () => {
     expect(db.records[1]?.recruiter_id).toBe(hugo.id);
   });
 
+  it("keeps the tagged recruiter when another recruiter tags them, even beside a leader and a manager", async () => {
+    const { db, ingest, repo, service, runtime } = await harness();
+    const now = runtime.now().toISOString();
+    const betty = await service.createRecruiter({ stage_name: "Betty Smith", real_name: "Betty Recruiter", email: null });
+    const alexis = await service.createRecruiter({ stage_name: "Alexis Murphy", real_name: "Aleksandar Veljkovic", email: null });
+    const hugo = await service.createRecruiter({ stage_name: "Hugo Jensen", real_name: "Ivan Radosavovic", email: null });
+    const ross = await service.createRecruiter({ stage_name: "Ross Hall", real_name: "Stefan Stancul", email: null });
+    for (const [slackUserId, recruiterId] of [
+      ["UBETTY", betty.id],
+      ["UALEXIS", alexis.id],
+      ["UHUGO", hugo.id],
+      ["UROSS", ross.id],
+    ] as const) {
+      repo.mapIdentity({ teamId: TEAM, slackUserId, disposition: "recruiter", recruiterId, now });
+    }
+
+    const fast = tsFor("2026-10-29");
+    await ingest(parentEvent({ eventId: "EvFastDriver", text: "Mark Mark, Gary IN", ts: fast, user: "UPOSTER" }));
+    const fastTag = await ingest(
+      replyEvent({ eventId: "EvFastTag", text: "<@UALEXIS>", ts: `${fast}.2`, threadTs: fast, user: "UBETTY" }),
+    );
+    expect(fastTag.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(alexis.id);
+
+    const trio = tsFor("2026-10-30");
+    await ingest(parentEvent({ eventId: "EvTrioDriver", text: "Jane Doe", ts: trio, user: "UPOSTER" }));
+    const trioTag = await ingest(
+      replyEvent({
+        eventId: "EvTrioTag",
+        text: "<@UHUGO> <@UROSS> <@UALEXIS>",
+        ts: `${trio}.2`,
+        threadTs: trio,
+        user: "UBETTY",
+      }),
+    );
+    expect(trioTag.processingStatus).toBe("processed");
+    expect(db.records[1]?.recruiter_id).toBe(alexis.id);
+    expect(db.records.every((record) => record.hired_on === null)).toBe(true);
+  });
+
   it("uses a recruiter name in the thread and saves the Slack member on that tag", async () => {
     const { db, ingest, repo, service } = await harness();
     const victor = await service.createRecruiter({
