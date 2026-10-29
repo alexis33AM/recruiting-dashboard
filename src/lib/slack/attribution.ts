@@ -35,6 +35,29 @@ function foldName(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** Full stage or real names written in a message. The tag label counts as the name. */
+export function recruitersNamedInText(text: string, recruiters: readonly RecruiterRef[]): string[] {
+  const expanded = text.replace(/<@[UW][A-Z0-9]+\|([^>]+)>/g, " $1 ");
+  const plain = ` ${foldName(expanded.replace(/<[^>\n]+>/g, " "))} `;
+  const candidates = recruiters
+    .flatMap((recruiter) =>
+      [recruiter.stage_name, recruiter.real_name]
+        .filter((name): name is string => Boolean(name && name.trim()))
+        .map((name) => ({ id: recruiter.id, name: foldName(name) })),
+    )
+    .filter((row) => row.name.includes(" "))
+    .sort((left, right) => right.name.length - left.name.length);
+  const found = new Set<string>();
+  let remaining = plain;
+  for (const candidate of candidates) {
+    const needle = ` ${candidate.name} `;
+    if (!remaining.includes(needle)) continue;
+    found.add(candidate.id);
+    remaining = remaining.split(needle).join(" ");
+  }
+  return [...found];
+}
+
 export function decideAttribution(input: {
   mentionUserIds: readonly string[];
   replyUserIds: readonly string[];

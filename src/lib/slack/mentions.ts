@@ -5,6 +5,30 @@ export function isSlackUserId(value: string): boolean {
   return SLACK_USER_ID.test(value);
 }
 
+export function enrichSlackText(text: string, blocks: unknown): string {
+  const extras: string[] = [];
+  collectLabeledUsers(blocks, extras);
+  const addition = extras.filter((item) => !text.includes(item)).join(" ");
+  return addition ? `${text} ${addition}`.trim() : text;
+}
+
+function collectLabeledUsers(value: unknown, extras: string[]) {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectLabeledUsers(item, extras);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  const userId = typeof record.user_id === "string" ? record.user_id : null;
+  const label = [record.display_name, record.real_name, record.name, record.label].find(
+    (item) => typeof item === "string" && item.trim().length > 0,
+  );
+  if (userId && SLACK_USER_ID.test(userId) && typeof label === "string") {
+    extras.push(`<@${userId}|${label.trim()}>`);
+  }
+  for (const child of Object.values(record)) collectLabeledUsers(child, extras);
+}
+
 export function mentionLabels(text: string): { userId: string; label: string }[] {
   const labels: { userId: string; label: string }[] = [];
   for (const match of text.matchAll(/<@([UW][A-Z0-9]+)\|([^>]+)>/g)) {

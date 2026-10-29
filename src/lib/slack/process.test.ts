@@ -223,6 +223,35 @@ describe("slack recruiting ingestion", () => {
     expect(riley.id).not.toBe(zane.id);
   });
 
+  it("uses a recruiter name in the thread and saves the Slack member on that tag", async () => {
+    const { db, ingest, repo, service } = await harness();
+    const victor = await service.createRecruiter({
+      stage_name: "Victor Evans",
+      real_name: "Mateja Solunac",
+      email: null,
+    });
+    const ts = tsFor("2026-10-29");
+    await ingest(
+      parentEvent({ eventId: "EvDriver", text: "Steven Kaufusi, Jacksonville FL", ts }),
+    );
+    const result = await ingest(
+      replyEvent({
+        eventId: "EvTag",
+        text: "<@UVIC> Victor Evans",
+        ts: `${ts}.2`,
+        threadTs: ts,
+        user: "UPOSTER",
+      }),
+    );
+    expect(result.processingStatus).toBe("processed");
+    expect(repo.findIdentity(TEAM, "UVIC")?.recruiterId).toBe(victor.id);
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(victor.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+    const people = await db.listPeople();
+    expect(people.some((person) => person.first_name === "Steven" && person.last_name === "Kaufusi")).toBe(true);
+  });
+
   it("links a Slack tag whose display name matches one recruiter", async () => {
     const { db, ingest, repo, riley } = await harness();
     const ts = tsFor("2026-04-02");

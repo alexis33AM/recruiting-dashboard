@@ -1,12 +1,12 @@
 import type { RecruitingDataAccess } from "@/lib/recruiting/data-access";
 import type { RecruitingService } from "@/lib/recruiting/operations";
 import type { Recruiter } from "@/lib/recruiting/types";
-import { decideAttribution, recruiterForDisplayName } from "@/lib/slack/attribution";
+import { decideAttribution, recruiterForDisplayName, recruitersNamedInText } from "@/lib/slack/attribution";
 import { parseSlackCommand } from "@/lib/slack/commands";
-import { matchDriverPeople, parseConfirmedDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
+import { matchDriverPeople, parseConfirmedDriverName, parseDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
 import { feedbackContent } from "@/lib/slack/feedback";
 import { commitSlackLifecycle } from "@/lib/slack/lifecycle";
-import { mentionLabels } from "@/lib/slack/mentions";
+import { enrichSlackText, mentionLabels } from "@/lib/slack/mentions";
 import { isBotMessage, mentionsOn } from "@/lib/slack/parse-event";
 import type { SlackRepository } from "@/lib/slack/repository";
 import { calendarDateFromSlackTs } from "@/lib/slack/reporting-date";
@@ -59,13 +59,23 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   await linkRosterFromDirectory(deps, recruiters, now);
   bindLabeledMentions(deps, intake, conversational, recruiters, now);
   const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
-  const attribution = decideAttribution({
+  let attribution = decideAttribution({
     mentionUserIds: mentionIds,
     replyUserIds: replyAuthorIds,
     identities,
     recruiters,
     confirmedRecruiterId: intake.confirmedRecruiterId,
   });
+  if (attribution.status !== "candidate") {
+    const named = recruitersNamedInText(recruiterNameText(intake.messageText, conversational), recruiters);
+    if (named.length === 1) {
+      const recruiterId = named[0];
+      if (recruiterId) {
+        rememberMentionedRecruiter(deps, intake.teamId, mentionIds, recruiterId, now);
+        attribution = { status: "candidate", recruiterId, reason: "mention" };
+      }
+    }
+  }
   if (attribution.status === "candidate") {
     intake.suggestedRecruiterId = attribution.recruiterId;
     intake.recruiterId = attribution.recruiterId;
@@ -230,6 +240,37 @@ async function linkRosterFromDirectory(deps: SlackDeps, recruiters: Recruiter[],
       now,
     });
   }
+}
+
+function recruiterNameText(parentText: string, replies: SlackReply[]): string {
+  const driver = parseDriverName(parentText);
+  const parent = driver ? parentText.replace(new RegExp(escapeRegExp(`${driver.first} ${driver.last}`), "i"), " ") : parentText;
+  return [parent, ...replies.map((reply) => reply.text)].join("\n");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function rememberMentionedRecruiter(
+  deps: SlackDeps,
+  teamId: string,
+  mentionIds: string[],
+  recruiterId: string,
+  now: string,
+) {
+  if (mentionIds.length !== 1) return;
+  const slackUserId = mentionIds[0];
+  if (!slackUserId) return;
+  const existing = deps.repo.findIdentity(teamId, slackUserId);
+  if (existing && existing.disposition !== "unmapped") return;
+  deps.repo.mapIdentity({
+    teamId,
+    slackUserId,
+    disposition: "recruiter",
+    recruiterId,
+    now,
+  });
 }
 
 function bindLabeledMentions(
@@ -413,7 +454,7 @@ function replyFromMessage(intake: SlackIntake, message: NormalizedSlackMessage):
     threadTs: intake.parentTs,
     userId: message.userId,
     botId: message.botId,
-    text: message.text,
+    text: enrichSlackText(message.text, message.blocks),
     mentionUserIds: mentionsOn(message),
   };
 }

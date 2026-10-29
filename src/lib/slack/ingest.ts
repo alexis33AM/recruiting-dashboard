@@ -1,4 +1,5 @@
 import { evaluateIntake, publishIntakeFeedback, type SlackDeps } from "@/lib/slack/evaluate";
+import { enrichSlackText } from "@/lib/slack/mentions";
 import { isBotMessage, isThreadReply, mentionsOn, messageParentTs, parseSlackBody } from "@/lib/slack/parse-event";
 import type { NormalizedSlackMessage, SlackIntake, SlackProcessingStatus, SlackReply } from "@/lib/slack/types";
 
@@ -76,14 +77,14 @@ async function handleMessage(
         channelId: message.channelId,
         parentTs,
         authorUserId: message.userId,
-        messageText: message.text,
+        messageText: enrichSlackText(message.text, message.blocks),
         mentionUserIds: mentionsOn(message),
         eventId,
         now,
       });
     } else {
       rememberEvent(intake, eventId);
-      intake.messageText = message.text;
+      intake.messageText = enrichSlackText(message.text, message.blocks);
       intake.mentionUserIds = mentionsOn(message);
       if (edited && intake.status === "processed") {
         intake.editNote = "Parent message was edited after processing. The statistical record was not changed.";
@@ -160,7 +161,7 @@ function replyFrom(teamId: string, message: NormalizedSlackMessage, parentTs: st
     threadTs: parentTs,
     userId: message.userId,
     botId: message.botId,
-    text: message.text,
+    text: enrichSlackText(message.text, message.blocks),
     mentionUserIds: mentionsOn(message),
   };
 }
