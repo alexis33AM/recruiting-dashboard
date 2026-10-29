@@ -3,6 +3,12 @@ import type { Person } from "@/lib/recruiting/types";
 const NAME_TOKEN = /^[A-Za-z][A-Za-z'’.]*$/;
 const SUFFIX = /^(Jr|Sr|II|III|IV)\.?$/i;
 const LABELED_NAME = /(?:^|\n)\s*(?:driver|name|voza[cč]|vozaci)\s*[:\-]\s*([^\n]+)/i;
+const LOCATION_CODE = /^[A-Za-z]{2,}-[A-Za-z]{2,}$/;
+const STATE = new Set(
+  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(
+    " ",
+  ),
+);
 
 export type DriverName = { first: string; last: string };
 
@@ -19,29 +25,69 @@ export function stripSlackMarkup(text: string): string {
 }
 
 export function parseDriverName(text: string): DriverName | null {
+  const names = parseDriverNames(text);
+  return names?.length === 1 ? (names[0] ?? null) : null;
+}
+
+/** Every driver in a channel post. Location after the name is not part of the name. */
+export function parseDriverNames(text: string): DriverName[] | null {
   const labeled = LABELED_NAME.exec(text);
   const source = labeled?.[1] ?? stripSlackMarkup(text);
-  const direct = confidentName(source);
-  if (direct) return direct;
-  const beforeComma = source.split(",")[0] ?? "";
-  if (beforeComma === source) return null;
-  return confidentName(beforeComma);
+  const parts = source
+    .split(/\s*\/\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 3) return null;
+  const names: DriverName[] = [];
+  for (const part of parts) {
+    const name = parseChannelPart(part);
+    if (!name) return null;
+    names.push(name);
+  }
+  return names;
 }
 
 export function parseConfirmedDriverName(text: string): DriverName | null {
-  return confidentName(text);
+  return nameFromTokens(text, { maxCore: 4, requireCapital: false });
 }
 
-function confidentName(source: string): DriverName | null {
+function parseChannelPart(part: string): DriverName | null {
+  const comma = part.indexOf(",");
+  if (comma >= 0) return nameFromTokens(part.slice(0, comma), { maxCore: 4, requireCapital: true });
+  const stripped = stripTrailingLocation(part);
+  if (stripped !== part.trim()) return nameFromTokens(stripped, { maxCore: 4, requireCapital: true });
+  return nameFromTokens(part, { maxCore: 2, requireCapital: false });
+}
+
+function stripTrailingLocation(text: string): string {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 3) return text.trim();
+  const last = tokens[tokens.length - 1] ?? "";
+  if (LOCATION_CODE.test(last)) return tokens.slice(0, -1).join(" ");
+  if (last.length === 2 && STATE.has(last.toUpperCase())) {
+    const rest = tokens.slice(0, -1);
+    const withoutCity = rest.length > 2 ? rest.slice(0, -1) : rest;
+    if (!withoutCity.every((token) => /^[A-Z]/.test(token))) return text.trim();
+    return withoutCity.join(" ");
+  }
+  return text.trim();
+}
+
+function nameFromTokens(
+  source: string,
+  options: { maxCore: number; requireCapital: boolean },
+): DriverName | null {
   const tokens = source.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length < 2 || tokens.length > 3) return null;
+  if (tokens.length < 2 || tokens.length > options.maxCore + 1) return null;
   if (!tokens.every((token) => NAME_TOKEN.test(token) || SUFFIX.test(token))) return null;
   const suffix = SUFFIX.test(tokens[tokens.length - 1] ?? "");
   const core = suffix ? tokens.slice(0, -1) : tokens;
-  if (core.length !== 2) return null;
+  if (core.length < 2 || core.length > options.maxCore) return null;
+  if (options.requireCapital && !core.every((token) => /^[A-Z]/.test(token))) return null;
   const first = core[0];
-  const last = core[1];
-  if (!first || !last || !NAME_TOKEN.test(first) || !NAME_TOKEN.test(last)) return null;
+  const last = core.slice(1).join(" ");
+  if (!first || !last || !NAME_TOKEN.test(first)) return null;
+  if (!last.split(/\s+/).every((token) => NAME_TOKEN.test(token))) return null;
   return { first, last };
 }
 

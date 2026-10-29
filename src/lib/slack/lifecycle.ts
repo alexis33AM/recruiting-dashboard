@@ -33,13 +33,19 @@ export async function commitSlackLifecycle(
     reportingDate: string;
     channelId: string;
     parentTs: string;
+    driverIndex?: number;
+    driverCount?: number;
     policy: SlackRecordPolicy;
     explicitlyConfirmedRecruiter: boolean;
     explicitlyConfirmedDriver: boolean;
   },
 ): Promise<LifecycleCommit> {
   try {
-    const marker = slackMarker(input.channelId, input.parentTs);
+    const total = input.driverCount ?? 1;
+    const marker =
+      total > 1
+        ? `${slackMarker(input.channelId, input.parentTs)}:${input.driverIndex ?? 0}`
+        : slackMarker(input.channelId, input.parentTs);
     const records = await db.listDriverRecords();
     const marked = records.find((record) => (record.notes ?? "").includes(marker));
     if (marked) {

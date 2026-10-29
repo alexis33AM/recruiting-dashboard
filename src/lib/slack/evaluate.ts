@@ -3,7 +3,7 @@ import type { RecruitingService } from "@/lib/recruiting/operations";
 import type { Recruiter } from "@/lib/recruiting/types";
 import { decideAttribution } from "@/lib/slack/attribution";
 import { parseSlackCommand } from "@/lib/slack/commands";
-import { matchDriverPeople, parseConfirmedDriverName, parseDriverName, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
+import { matchDriverPeople, parseConfirmedDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
 import { feedbackContent } from "@/lib/slack/feedback";
 import { commitSlackLifecycle } from "@/lib/slack/lifecycle";
 import { isBotMessage, mentionsOn } from "@/lib/slack/parse-event";
@@ -81,7 +81,7 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   }
 
   const people = await deps.db.listPeople();
-  const driver = resolveDriver(intake, people);
+  const driver = resolveDrivers(intake, people);
   if (driver.kind === "pending") {
     intake.status = "pending_driver_match";
     intake.reason = driver.reason;
@@ -112,36 +112,59 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
     return;
   }
 
-  const committed = await commitSlackLifecycle(deps.db, deps.service, {
-    personId: driver.personId,
-    driverName: driver.driverName,
-    recruiterId: intake.recruiterId,
-    reportingDate,
-    channelId: intake.channelId,
-    parentTs: intake.parentTs,
-    policy: deps.runtime.recordPolicy,
-    explicitlyConfirmedRecruiter: Boolean(intake.confirmedRecruiterId),
-    explicitlyConfirmedDriver: Boolean(intake.confirmedPersonId || intake.confirmedDriverName),
-  });
-  if (committed.ok) {
-    intake.status = "processed";
-    intake.reason = null;
-    intake.error = null;
-    intake.outcome = committed.outcome;
-    intake.driverRecordId = committed.driverRecordId;
-    intake.personId = committed.personId;
-    intake.recruiterId = committed.recruiterId;
-    intake.reportingDate = reportingDate;
-    intake.processedAt = now;
-  } else if ("pending" in committed) {
-    intake.status = statusForReason(committed.reason);
-    intake.reason = committed.reason;
-    intake.error = null;
-  } else {
-    intake.status = "failed";
-    intake.reason = "database_error";
-    intake.error = committed.error;
+  const explicitlyConfirmedDriver = Boolean(intake.confirmedPersonId || intake.confirmedDriverName);
+  let firstRecord: { outcome: SlackIntake["outcome"]; driverRecordId: string; personId: string; recruiterId: string } | null =
+    null;
+  for (let index = 0; index < driver.drivers.length; index += 1) {
+    const item = driver.drivers[index];
+    if (!item) continue;
+    const committed = await commitSlackLifecycle(deps.db, deps.service, {
+      personId: item.personId,
+      driverName: item.driverName,
+      recruiterId: intake.recruiterId,
+      reportingDate,
+      channelId: intake.channelId,
+      parentTs: intake.parentTs,
+      driverIndex: index,
+      driverCount: driver.drivers.length,
+      policy: deps.runtime.recordPolicy,
+      explicitlyConfirmedRecruiter: Boolean(intake.confirmedRecruiterId),
+      explicitlyConfirmedDriver,
+    });
+    if (!committed.ok) {
+      if ("pending" in committed) {
+        intake.status = statusForReason(committed.reason);
+        intake.reason = committed.reason;
+        intake.error = null;
+      } else {
+        intake.status = "failed";
+        intake.reason = "database_error";
+        intake.error = committed.error;
+      }
+      intake.updatedAt = now;
+      deps.repo.saveIntake(intake);
+      return;
+    }
+    if (index === 0) {
+      firstRecord = {
+        outcome: committed.outcome,
+        driverRecordId: committed.driverRecordId,
+        personId: committed.personId,
+        recruiterId: committed.recruiterId,
+      };
+    }
   }
+  if (firstRecord) {
+    intake.outcome = firstRecord.outcome;
+    intake.driverRecordId = firstRecord.driverRecordId;
+    intake.personId = firstRecord.personId;
+    intake.recruiterId = firstRecord.recruiterId;
+  }
+  intake.status = "processed";
+  intake.reason = null;
+  intake.error = null;
+  intake.reportingDate = reportingDate;
+  intake.processedAt = now;
   intake.updatedAt = now;
   deps.repo.saveIntake(intake);
 }
@@ -169,26 +192,30 @@ export async function publishIntakeFeedback(deps: SlackDeps, intake: SlackIntake
   deps.repo.saveIntake(intake);
 }
 
-function resolveDriver(
+function resolveDrivers(
   intake: SlackIntake,
   people: Awaited<ReturnType<RecruitingDataAccess["listPeople"]>>,
-): { kind: "ready"; personId: string | null; driverName: DriverName | null } | { kind: "pending"; reason: string } {
+): { kind: "ready"; drivers: { personId: string | null; driverName: DriverName | null }[] } | { kind: "pending"; reason: string } {
   if (intake.confirmedPersonId) {
     const person = people.find((row) => row.id === intake.confirmedPersonId);
     if (!person) return { kind: "pending", reason: "ambiguous_driver" };
     const phones = phoneConflicts(people, intake.messageText, person.id);
     if (phones.length > 0) return { kind: "pending", reason: "ambiguous_driver" };
-    return { kind: "ready", personId: person.id, driverName: null };
+    return { kind: "ready", drivers: [{ personId: person.id, driverName: null }] };
   }
-  const name = intake.confirmedDriverName ?? parseDriverName(intake.messageText);
-  if (!name) return { kind: "pending", reason: "unrecognized_driver" };
-  const matched = matchDriverPeople(people, name);
-  if (matched.status === "ambiguous") return { kind: "pending", reason: "ambiguous_driver" };
-  if (matched.status === "similar") return { kind: "pending", reason: "similar_driver" };
-  const personId = matched.status === "unique" ? matched.personId : null;
-  const phones = phoneConflicts(people, intake.messageText, personId);
-  if (phones.length > 0) return { kind: "pending", reason: "ambiguous_driver" };
-  return { kind: "ready", personId, driverName: personId ? null : name };
+  const names = intake.confirmedDriverName ? [intake.confirmedDriverName] : parseDriverNames(intake.messageText);
+  if (!names || names.length === 0) return { kind: "pending", reason: "unrecognized_driver" };
+  const drivers: { personId: string | null; driverName: DriverName | null }[] = [];
+  for (const name of names) {
+    const matched = matchDriverPeople(people, name);
+    if (matched.status === "ambiguous") return { kind: "pending", reason: "ambiguous_driver" };
+    if (matched.status === "similar") return { kind: "pending", reason: "similar_driver" };
+    const personId = matched.status === "unique" ? matched.personId : null;
+    const phones = phoneConflicts(people, intake.messageText, personId);
+    if (phones.length > 0) return { kind: "pending", reason: "ambiguous_driver" };
+    drivers.push({ personId, driverName: personId ? null : name });
+  }
+  return { kind: "ready", drivers };
 }
 
 async function applyCommands(

@@ -576,6 +576,36 @@ describe("slack recruiting ingestion", () => {
     expect(db.records[0]?.arrived_on).toBe("2026-10-29");
     expect(db.records[0]?.hired_on).toBeNull();
   });
+
+  it("counts each driver in a channel post and leaves hired empty", async () => {
+    const { db, ingest, cody } = await harness();
+    const ts = tsFor("2026-10-29");
+    const paired = await ingest(
+      parentEvent({
+        eventId: "EvPair",
+        text: "Darin Jarman / Daye Priscilla jax-fl",
+        ts,
+        blocks: mentionBlocks("UCODY"),
+      }),
+    );
+    expect(paired.processingStatus).toBe("processed");
+    expect(db.records).toHaveLength(2);
+    expect(db.records.every((record) => record.recruiter_id === cody.id && record.hired_on === null)).toBe(true);
+
+    const longName = await ingest(
+      parentEvent({
+        eventId: "EvLong",
+        text: "Franklin Michael Cleo, Gary IN",
+        ts: tsFor("2026-10-28"),
+        blocks: mentionBlocks("UCODY"),
+      }),
+    );
+    expect(longName.processingStatus).toBe("processed");
+    const people = await db.listPeople();
+    expect(people.some((person) => person.first_name === "Franklin" && person.last_name === "Michael Cleo")).toBe(
+      true,
+    );
+  });
 });
 
 describe("slack reporting date", () => {
