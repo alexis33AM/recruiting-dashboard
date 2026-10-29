@@ -174,16 +174,21 @@ describe("slack recruiting ingestion", () => {
     expect(db.people).toHaveLength(0);
   });
 
-  it("flags a mention that conflicts with a recruiter reply", async () => {
-    const { db, ingest, repo } = await harness();
-    const ts = tsFor("2026-04-02");
-    await ingest(replyEvent({ eventId: "EvReply", text: "Mine", ts: `${ts}.2`, threadTs: ts, user: "URILEY" }));
-    const result = await ingest(
-      parentEvent({ eventId: "EvParent", text: "Jane Doe", ts, blocks: mentionBlocks("UCODY") }),
+  it("lets the tagged recruiter win when the person who posts is also a recruiter", async () => {
+    const { db, ingest, cody, riley } = await harness();
+    const ts = tsFor("2026-10-29");
+    const posted = await ingest(
+      parentEvent({ eventId: "EvAuthor", text: "William Mark, Gary IN", ts, user: "UCODY" }),
     );
-    expect(result.processingStatus).toBe("pending_review");
-    expect(repo.getIntake(result.intakeId ?? "")?.reason).toBe("conflicting_evidence");
-    expect(db.records).toHaveLength(0);
+    expect(posted.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+    const tagged = await ingest(
+      replyEvent({ eventId: "EvTag", text: "<@URILEY>", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }),
+    );
+    expect(tagged.processingStatus).toBe("processed");
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+    expect(db.records[0]?.hired_on).toBeNull();
   });
 
   it("keeps one linked recruiter tag when another tag has no recruiter", async () => {

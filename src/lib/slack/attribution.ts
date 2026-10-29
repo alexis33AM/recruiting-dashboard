@@ -122,11 +122,8 @@ export function decideAttribution(input: {
   const mentioned = recruiterIds(mentions, input);
   const replied = recruiterIds(replies, input);
   const unmappedMentions = mentions.filter((userId) => classify(userId, input).kind === "unmapped");
-  if (mentioned.ids.length > 1 || replied.ids.length > 1) {
-    return { status: "pending_review", reason: "multiple_recruiters", userIds: unique([...mentions, ...replies]) };
-  }
-  if (mentioned.ids.length === 1 && replied.ids.length === 1 && mentioned.ids[0] !== replied.ids[0]) {
-    return { status: "pending_review", reason: "conflicting_evidence", userIds: unique([...mentions, ...replies]) };
+  if (mentioned.ids.length > 1) {
+    return { status: "pending_review", reason: "multiple_recruiters", userIds: mentions };
   }
   if (mentioned.ids.length === 1) {
     if (mentioned.inactive) {
