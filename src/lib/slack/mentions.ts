@@ -5,6 +5,16 @@ export function isSlackUserId(value: string): boolean {
   return SLACK_USER_ID.test(value);
 }
 
+export function mentionLabels(text: string): { userId: string; label: string }[] {
+  const labels: { userId: string; label: string }[] = [];
+  for (const match of text.matchAll(/<@([UW][A-Z0-9]+)\|([^>]+)>/g)) {
+    const userId = match[1];
+    const label = match[2]?.trim();
+    if (userId && label) labels.push({ userId, label });
+  }
+  return labels;
+}
+
 export function mentionUserIds(text: string, blocks: unknown): string[] {
   const ids = new Set<string>();
   for (const match of text.matchAll(TEXT_MENTION)) {

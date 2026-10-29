@@ -186,6 +186,31 @@ describe("slack recruiting ingestion", () => {
     expect(db.records).toHaveLength(0);
   });
 
+  it("keeps one linked recruiter tag when another tag has no recruiter", async () => {
+    const { db, ingest, cody } = await harness();
+    const ts = tsFor("2026-04-02");
+    const result = await ingest(
+      parentEvent({ eventId: "EvTags", text: "Jane Doe <@UCODY> <@UNEWUSER>", ts }),
+    );
+    expect(result.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+  });
+
+  it("links a Slack tag whose display name matches one recruiter", async () => {
+    const { db, ingest, repo, riley } = await harness();
+    const ts = tsFor("2026-04-02");
+    const result = await ingest(
+      parentEvent({ eventId: "EvLabel", text: "Steven Kaufusi, Jacksonville FL <@UNEW|Riley>", ts }),
+    );
+    expect(result.processingStatus).toBe("processed");
+    expect(repo.findIdentity(TEAM, "UNEW")?.recruiterId).toBe(riley.id);
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+    const people = await db.listPeople();
+    expect(people.some((person) => person.first_name === "Steven" && person.last_name === "Kaufusi")).toBe(true);
+  });
+
   it("keeps a tagged recruiter when other people reply without a recruiter link", async () => {
     const { db, ingest, cody } = await harness();
     const ts = tsFor("2026-04-02");

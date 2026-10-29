@@ -9,7 +9,23 @@ export type AttributionDecision =
       userIds: string[];
     };
 
-type RecruiterRef = { id: string; is_active: boolean };
+type RecruiterRef = { id: string; is_active: boolean; stage_name?: string; real_name?: string };
+
+export function recruiterForDisplayName(label: string, recruiters: readonly RecruiterRef[]): string | null {
+  const folded = foldName(label);
+  if (!folded) return null;
+  const matches = recruiters.filter((recruiter) => {
+    const stage = foldName(recruiter.stage_name ?? "");
+    const real = foldName(recruiter.real_name ?? "");
+    return folded === stage || folded === real;
+  });
+  if (matches.length !== 1) return null;
+  return matches[0]?.id ?? null;
+}
+
+function foldName(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
 
 export function decideAttribution(input: {
   mentionUserIds: readonly string[];
@@ -31,10 +47,6 @@ export function decideAttribution(input: {
 
   const mentions = unique(input.mentionUserIds);
   const replies = unique(input.replyUserIds);
-  const unmappedMentions = mentions.filter((userId) => classify(userId, input).kind === "unmapped");
-  if (unmappedMentions.length > 0) {
-    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedMentions };
-  }
   const broken = unique([...mentions, ...replies]).filter((userId) => classify(userId, input).kind === "broken");
   if (broken.length > 0) {
     return { status: "pending_review", reason: "broken_mapping", userIds: broken };
@@ -42,6 +54,7 @@ export function decideAttribution(input: {
 
   const mentioned = recruiterIds(mentions, input);
   const replied = recruiterIds(replies, input);
+  const unmappedMentions = mentions.filter((userId) => classify(userId, input).kind === "unmapped");
   if (mentioned.ids.length > 1 || replied.ids.length > 1) {
     return { status: "pending_review", reason: "multiple_recruiters", userIds: unique([...mentions, ...replies]) };
   }
@@ -53,6 +66,10 @@ export function decideAttribution(input: {
       return { status: "pending_review", reason: "inactive_recruiter", userIds: mentions };
     }
     return { status: "candidate", recruiterId: mentioned.ids[0] ?? "", reason: "mention" };
+  }
+
+  if (unmappedMentions.length > 0) {
+    return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedMentions };
   }
 
   const unmappedReplies = replies.filter((userId) => classify(userId, input).kind === "unmapped");

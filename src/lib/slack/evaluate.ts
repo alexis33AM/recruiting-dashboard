@@ -1,11 +1,12 @@
 import type { RecruitingDataAccess } from "@/lib/recruiting/data-access";
 import type { RecruitingService } from "@/lib/recruiting/operations";
 import type { Recruiter } from "@/lib/recruiting/types";
-import { decideAttribution } from "@/lib/slack/attribution";
+import { decideAttribution, recruiterForDisplayName } from "@/lib/slack/attribution";
 import { parseSlackCommand } from "@/lib/slack/commands";
 import { matchDriverPeople, parseConfirmedDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
 import { feedbackContent } from "@/lib/slack/feedback";
 import { commitSlackLifecycle } from "@/lib/slack/lifecycle";
+import { mentionLabels } from "@/lib/slack/mentions";
 import { isBotMessage, mentionsOn } from "@/lib/slack/parse-event";
 import type { SlackRepository } from "@/lib/slack/repository";
 import { calendarDateFromSlackTs } from "@/lib/slack/reporting-date";
@@ -55,6 +56,7 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   for (const userId of evidenceIds) deps.repo.ensureUnmapped(intake.teamId, userId, now);
   intake.evidenceUserIds = evidenceIds;
 
+  bindLabeledMentions(deps, intake, conversational, recruiters, now);
   const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
   const attribution = decideAttribution({
     mentionUserIds: mentionIds,
@@ -190,6 +192,31 @@ export async function publishIntakeFeedback(deps: SlackDeps, intake: SlackIntake
   }
   intake.updatedAt = deps.runtime.now().toISOString();
   deps.repo.saveIntake(intake);
+}
+
+function bindLabeledMentions(
+  deps: SlackDeps,
+  intake: SlackIntake,
+  replies: SlackReply[],
+  recruiters: Recruiter[],
+  now: string,
+) {
+  const texts = [intake.messageText, ...replies.map((reply) => reply.text)];
+  for (const text of texts) {
+    for (const mention of mentionLabels(text)) {
+      const existing = deps.repo.findIdentity(intake.teamId, mention.userId);
+      if (existing && existing.disposition !== "unmapped") continue;
+      const recruiterId = recruiterForDisplayName(mention.label, recruiters);
+      if (!recruiterId) continue;
+      deps.repo.mapIdentity({
+        teamId: intake.teamId,
+        slackUserId: mention.userId,
+        disposition: "recruiter",
+        recruiterId,
+        now,
+      });
+    }
+  }
 }
 
 function resolveDrivers(
