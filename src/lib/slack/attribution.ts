@@ -123,7 +123,7 @@ export function decideAttribution(input: {
   return { status: "pending_attribution", reason: "no_recruiter", userIds: [] };
 }
 
-function recruiterIds(userIds: string[], input: { identities: readonly SlackIdentity[]; recruiters: readonly RecruiterRef[] }) {
+function recruiterIds(userIds: readonly string[], input: { identities: readonly SlackIdentity[]; recruiters: readonly RecruiterRef[] }) {
   const ids: string[] = [];
   let inactive = false;
   for (const userId of userIds) {
