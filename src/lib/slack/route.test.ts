@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "@/app/api/slack/events/route";
 import { getLocalRecruitingAccess, resetLocalRecruitingAccessForTests } from "@/lib/recruiting/local-store";
@@ -24,6 +24,10 @@ function signedRequest(body: string, timestampSeconds = Math.floor(Date.now() / 
 }
 
 describe("slack events route", () => {
+  beforeEach(() => {
+    vi.stubEnv("SLACK_BOT_TOKEN", "");
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     resetSlackRateLimitForTests();

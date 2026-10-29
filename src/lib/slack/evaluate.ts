@@ -1,7 +1,7 @@
 import type { RecruitingDataAccess } from "@/lib/recruiting/data-access";
 import type { RecruitingService } from "@/lib/recruiting/operations";
 import type { Recruiter } from "@/lib/recruiting/types";
-import { decideAttribution, recruiterForDisplayName, recruitersNamedInText } from "@/lib/slack/attribution";
+import { decideAttribution, directoryRecruiterLinks, recruiterForDisplayName, recruitersNamedInText } from "@/lib/slack/attribution";
 import { parseSlackCommand } from "@/lib/slack/commands";
 import { matchDriverPeople, parseConfirmedDriverName, parseDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
 import { feedbackContent } from "@/lib/slack/feedback";
@@ -235,30 +235,15 @@ async function linkRosterFromDirectory(deps: SlackDeps, recruiters: Recruiter[],
     const loaded = await lookup();
     runtime.directoryUsers = loaded.ok ? loaded.users : [];
   }
-  const claims = new Map<string, Set<string>>();
-  for (const user of runtime.directoryUsers) {
-    let recruiterId: string | null = null;
-    for (const name of user.names) {
-      recruiterId = recruiterForDisplayName(name, recruiters);
-      if (recruiterId) break;
-    }
-    if (!recruiterId) continue;
-    const ids = claims.get(recruiterId) ?? new Set<string>();
-    ids.add(user.id);
-    claims.set(recruiterId, ids);
-  }
-  for (const [recruiterId, slackIds] of claims) {
-    if (slackIds.size !== 1) continue;
-    const slackUserId = [...slackIds][0];
-    if (!slackUserId) continue;
-    const existing = deps.repo.findIdentity(deps.runtime.teamId, slackUserId);
+  for (const link of directoryRecruiterLinks(runtime.directoryUsers, recruiters)) {
+    const existing = deps.repo.findIdentity(deps.runtime.teamId, link.slackUserId);
     if (existing?.disposition === "not_recruiter") continue;
-    if (existing?.disposition === "recruiter" && existing.recruiterId && existing.recruiterId !== recruiterId) continue;
+    if (existing?.disposition === "recruiter" && existing.recruiterId && existing.recruiterId !== link.recruiterId) continue;
     deps.repo.mapIdentity({
       teamId: deps.runtime.teamId,
-      slackUserId,
+      slackUserId: link.slackUserId,
       disposition: "recruiter",
-      recruiterId,
+      recruiterId: link.recruiterId,
       now,
     });
   }

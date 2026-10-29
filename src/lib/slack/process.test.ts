@@ -223,6 +223,30 @@ describe("slack recruiting ingestion", () => {
     expect(riley.id).not.toBe(zane.id);
   });
 
+  it("keeps the full Slack name when other people share the first name", async () => {
+    const { ingest, repo, service } = await harness({
+      lookupUsers: async () => ({
+        ok: true,
+        users: [
+          { id: "USTEVEFULL", names: ["Steve Stone"] },
+          { id: "USTEVE", names: ["Steve"] },
+          { id: "UANOTHER", names: ["Steve"] },
+          { id: "UCHRIS1", names: ["Chris Redfield"] },
+          { id: "UCHRIS2", names: ["Chris Redfield"] },
+        ],
+      }),
+    });
+    const steve = await service.createRecruiter({ stage_name: "Steve Stone", real_name: "Ilija Cortic", email: null });
+    const chris = await service.createRecruiter({ stage_name: "Chris Redfield", real_name: "Aleksa Milenkovic", email: null });
+    const ts = tsFor("2026-10-29");
+    const result = await ingest(parentEvent({ eventId: "EvExact", text: "Jane Doe <@USTEVE>", ts }));
+    expect(result.processingStatus).toBe("pending_attribution");
+    expect(repo.findIdentity(TEAM, "USTEVEFULL")?.recruiterId).toBe(steve.id);
+    expect(repo.findIdentity(TEAM, "USTEVE")?.disposition).not.toBe("recruiter");
+    expect(repo.findIdentity(TEAM, "UCHRIS1")?.recruiterId).toBe(chris.id);
+    expect(repo.findIdentity(TEAM, "UCHRIS2")?.recruiterId).toBe(chris.id);
+  });
+
   it("counts the sender when that Slack member is a recruiter", async () => {
     const { db, ingest, cody, riley } = await harness();
     const ts = tsFor("2026-04-02");

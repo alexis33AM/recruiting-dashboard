@@ -12,6 +12,13 @@ export type AttributionDecision =
 type RecruiterRef = { id: string; is_active: boolean; stage_name?: string; real_name?: string };
 
 export function recruiterForDisplayName(label: string, recruiters: readonly RecruiterRef[]): string | null {
+  return recruiterNameMatch(label, recruiters)?.recruiterId ?? null;
+}
+
+function recruiterNameMatch(
+  label: string,
+  recruiters: readonly RecruiterRef[],
+): { recruiterId: string; kind: "exact" | "first" } | null {
   const folded = foldName(label);
   if (!folded) return null;
   const exact = recruiters.filter((recruiter) => {
@@ -19,7 +26,7 @@ export function recruiterForDisplayName(label: string, recruiters: readonly Recr
     const real = foldName(recruiter.real_name ?? "");
     return folded === stage || folded === real;
   });
-  if (exact.length === 1) return exact[0]?.id ?? null;
+  if (exact.length === 1 && exact[0]) return { recruiterId: exact[0].id, kind: "exact" };
   if (exact.length > 1 || folded.includes(" ")) return null;
   const byFirstName = recruiters.filter((recruiter) => {
     const stage = foldName(recruiter.stage_name ?? "").split(" ")[0];
@@ -27,8 +34,36 @@ export function recruiterForDisplayName(label: string, recruiters: readonly Recr
     return folded === stage || folded === real;
   });
   const ids = [...new Set(byFirstName.map((recruiter) => recruiter.id))];
-  if (ids.length !== 1) return null;
-  return ids[0] ?? null;
+  if (ids.length !== 1 || !ids[0]) return null;
+  return { recruiterId: ids[0], kind: "first" };
+}
+
+/** Full Slack names win. A unique first name is used only when no full name matched. */
+export function directoryRecruiterLinks(
+  users: readonly { id: string; names: readonly string[] }[],
+  recruiters: readonly RecruiterRef[],
+): { slackUserId: string; recruiterId: string }[] {
+  const claims = new Map<string, Map<string, "exact" | "first">>();
+  for (const user of users) {
+    let match: { recruiterId: string; kind: "exact" | "first" } | null = null;
+    for (const name of user.names) {
+      const found = recruiterNameMatch(name, recruiters);
+      if (!found) continue;
+      if (!match || (match.kind !== "exact" && found.kind === "exact")) match = found;
+      if (match.kind === "exact") break;
+    }
+    if (!match) continue;
+    const ids = claims.get(match.recruiterId) ?? new Map<string, "exact" | "first">();
+    ids.set(user.id, match.kind);
+    claims.set(match.recruiterId, ids);
+  }
+  const links: { slackUserId: string; recruiterId: string }[] = [];
+  for (const [recruiterId, slackIds] of claims) {
+    const exactIds = [...slackIds.entries()].filter(([, kind]) => kind === "exact").map(([id]) => id);
+    const chosen = exactIds.length > 0 ? exactIds : slackIds.size === 1 ? [...slackIds.keys()] : [];
+    for (const slackUserId of chosen) links.push({ slackUserId, recruiterId });
+  }
+  return links;
 }
 
 function foldName(value: string): string {
