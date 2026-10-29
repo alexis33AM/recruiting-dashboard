@@ -11,14 +11,14 @@ export function isRealIsoDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** Calendar date of the Slack message in the org timezone. Not the processing time. */
+/** Calendar date of the Slack message. Uses UTC when the org timezone is unset. Not the processing time. */
 export function calendarDateFromSlackTs(ts: string, timeZone: string | null): string | null {
-  if (!timeZone) return null;
   const seconds = Number(ts.split(".")[0]);
   if (!Number.isFinite(seconds)) return null;
+  const zone = timeZone && timeZone.length > 0 ? timeZone : "UTC";
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone,
+      timeZone: zone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

@@ -553,25 +553,28 @@ describe("slack recruiting ingestion", () => {
     expect(world.db.records[0]?.hired_on).toBeNull();
   });
 
-  it("uses an explicit reporting date when the organization timezone is unset", async () => {
+  it("uses the message date when the organization timezone is unset", async () => {
     const { db, ingest } = await harness({ timeZone: null });
     const ts = tsFor("2026-04-03");
-    const pending = await ingest(
+    const result = await ingest(
       parentEvent({ eventId: "EvDate", text: "Jane Doe", ts, blocks: mentionBlocks("UCODY") }),
     );
-    expect(pending.processingStatus).toBe("pending_review");
-    expect(db.records).toHaveLength(0);
-    const confirmed = await ingest(
-      replyEvent({
-        eventId: "EvDateConfirm",
-        text: "confirm date 2026-04-02",
-        ts: `${ts}.2`,
-        threadTs: ts,
-        user: "UCODY",
-      }),
+    expect(result.processingStatus).toBe("processed");
+    expect(db.records[0]?.arrived_on).toBe("2026-04-03");
+    expect(db.records[0]?.hired_on).toBeNull();
+  });
+
+  it("reads a driver name before the city and counts one arrival for the tagged recruiter", async () => {
+    const { db, ingest, cody } = await harness({ timeZone: null });
+    const ts = tsFor("2026-10-29");
+    const result = await ingest(
+      parentEvent({ eventId: "EvCity", text: "Mark Mark, Gary IN", ts, blocks: mentionBlocks("UCODY") }),
     );
-    expect(confirmed.processingStatus).toBe("processed");
-    expect(db.records[0]?.arrived_on).toBe("2026-04-02");
+    expect(result.processingStatus).toBe("processed");
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+    expect(db.records[0]?.arrived_on).toBe("2026-10-29");
+    expect(db.records[0]?.hired_on).toBeNull();
   });
 });
 
@@ -580,6 +583,6 @@ describe("slack reporting date", () => {
     const ts = String(Date.UTC(2026, 3, 3, 2, 0, 0) / 1000);
     expect(calendarDateFromSlackTs(ts, "America/New_York")).toBe("2026-04-02");
     expect(calendarDateFromSlackTs(ts, "UTC")).toBe("2026-04-03");
-    expect(calendarDateFromSlackTs(ts, null)).toBeNull();
+    expect(calendarDateFromSlackTs(ts, null)).toBe("2026-04-03");
   });
 });

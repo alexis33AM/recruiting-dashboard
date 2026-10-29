@@ -21,7 +21,11 @@ export function stripSlackMarkup(text: string): string {
 export function parseDriverName(text: string): DriverName | null {
   const labeled = LABELED_NAME.exec(text);
   const source = labeled?.[1] ?? stripSlackMarkup(text);
-  return confidentName(source);
+  const direct = confidentName(source);
+  if (direct) return direct;
+  const beforeComma = source.split(",")[0] ?? "";
+  if (beforeComma === source) return null;
+  return confidentName(beforeComma);
 }
 
 export function parseConfirmedDriverName(text: string): DriverName | null {
