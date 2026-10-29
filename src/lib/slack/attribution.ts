@@ -96,7 +96,6 @@ export function recruitersNamedInText(text: string, recruiters: readonly Recruit
 export function decideAttribution(input: {
   mentionUserIds: readonly string[];
   replyUserIds: readonly string[];
-  authorUserIds?: readonly string[];
   identities: readonly SlackIdentity[];
   recruiters: readonly RecruiterRef[];
   confirmedRecruiterId: string | null;
@@ -136,16 +135,15 @@ export function decideAttribution(input: {
     return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedMentions };
   }
 
-  const authors = recruiterIds(input.authorUserIds ?? [], input);
-  const senders = unique([...replied.ids, ...authors.ids]);
-  if (senders.length > 1) {
-    return { status: "pending_review", reason: "multiple_recruiters", userIds: unique([...replies, ...(input.authorUserIds ?? [])]) };
+  // The person who posted the driver is not the recruiter. A tag wins. Otherwise one recruiter who writes in the thread wins.
+  if (replied.ids.length > 1) {
+    return { status: "pending_review", reason: "multiple_recruiters", userIds: replies };
   }
-  if (senders.length === 1) {
-    if (authors.inactive || replied.inactive) {
-      return { status: "pending_review", reason: "inactive_recruiter", userIds: unique([...replies, ...(input.authorUserIds ?? [])]) };
+  if (replied.ids.length === 1) {
+    if (replied.inactive) {
+      return { status: "pending_review", reason: "inactive_recruiter", userIds: replies };
     }
-    return { status: "candidate", recruiterId: senders[0] ?? "", reason: "reply" };
+    return { status: "candidate", recruiterId: replied.ids[0] ?? "", reason: "reply" };
   }
 
   const unmappedReplies = replies.filter((userId) => classify(userId, input).kind === "unmapped");

@@ -175,13 +175,13 @@ describe("slack recruiting ingestion", () => {
   });
 
   it("lets the tagged recruiter win when the person who posts is also a recruiter", async () => {
-    const { db, ingest, cody, riley } = await harness();
+    const { db, ingest, riley } = await harness();
     const ts = tsFor("2026-10-29");
     const posted = await ingest(
       parentEvent({ eventId: "EvAuthor", text: "William Mark, Gary IN", ts, user: "UCODY" }),
     );
-    expect(posted.processingStatus).toBe("processed");
-    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+    expect(posted.processingStatus).toBe("pending_attribution");
+    expect(db.records).toHaveLength(0);
     const tagged = await ingest(
       replyEvent({ eventId: "EvTag", text: "<@URILEY>", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }),
     );
@@ -252,17 +252,22 @@ describe("slack recruiting ingestion", () => {
     expect(repo.findIdentity(TEAM, "UCHRIS2")?.recruiterId).toBe(chris.id);
   });
 
-  it("counts the sender when that Slack member is a recruiter", async () => {
+  it("counts a recruiter who writes in the thread, not the person who posted the driver", async () => {
     const { db, ingest, cody, riley } = await harness();
     const ts = tsFor("2026-04-02");
     const posted = await ingest(
       parentEvent({ eventId: "EvAuthor", text: "Jane Doe", ts, user: "UCODY" }),
     );
-    expect(posted.processingStatus).toBe("processed");
+    expect(posted.processingStatus).toBe("pending_attribution");
+    expect(db.records).toHaveLength(0);
+    const wrote = await ingest(
+      replyEvent({ eventId: "EvWrote", text: "this one is mine", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }),
+    );
+    expect(wrote.processingStatus).toBe("processed");
     expect(db.records[0]?.recruiter_id).toBe(cody.id);
     expect(db.records[0]?.hired_on).toBeNull();
     const tagged = await ingest(
-      replyEvent({ eventId: "EvTagRiley", text: "<@URILEY>", ts: `${ts}.2`, threadTs: ts, user: "UPOSTER" }),
+      replyEvent({ eventId: "EvTagRiley", text: "<@URILEY>", ts: `${ts}.3`, threadTs: ts, user: "UPOSTER" }),
     );
     expect(tagged.processingStatus).toBe("processed");
     expect(db.records[0]?.recruiter_id).toBe(riley.id);

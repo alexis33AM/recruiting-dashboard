@@ -63,7 +63,6 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   let attribution = decideAttribution({
     mentionUserIds: mentionIds,
     replyUserIds: replyAuthorIds,
-    authorUserIds,
     identities,
     recruiters,
     confirmedRecruiterId: intake.confirmedRecruiterId,
