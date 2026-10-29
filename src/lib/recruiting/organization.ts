@@ -210,6 +210,15 @@ function leaderForStage(stageName: string) {
   return ORG_TEAM_LEADERS.find((leader) => (leader.members as readonly string[]).includes(stageName)) ?? null;
 }
 
+export function isLeadershipStage(stageName: string): boolean {
+  const name = stageName.trim().toLowerCase();
+  if (!name) return false;
+  return (
+    ORG_TEAM_LEADERS.some((leader) => leader.fullName.toLowerCase() === name) ||
+    ORG_MANAGERS.some((manager) => manager.fullName.toLowerCase() === name)
+  );
+}
+
 function officeForManager(managerId: string) {
   const manager = ORG_MANAGERS.find((row) => row.id === managerId);
   const office = ORG_OFFICES.find((row) => row.id === manager?.officeId);

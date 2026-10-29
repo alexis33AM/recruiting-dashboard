@@ -1,6 +1,7 @@
 import type { RecruitingDataAccess } from "@/lib/recruiting/data-access";
 import type { RecruitingService } from "@/lib/recruiting/operations";
 import type { Recruiter } from "@/lib/recruiting/types";
+import { isLeadershipStage } from "@/lib/recruiting/organization";
 import { decideAttribution, directoryRecruiterLinks, recruiterForDisplayName, recruitersNamedInText } from "@/lib/slack/attribution";
 import { parseSlackCommand } from "@/lib/slack/commands";
 import { matchDriverPeople, parseConfirmedDriverName, parseDriverName, parseDriverNames, phoneConflicts, type DriverName } from "@/lib/slack/driver-text";
@@ -65,8 +66,9 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   await linkRosterFromDirectory(deps, recruiters, now);
   bindLabeledMentions(deps, intake, conversational, recruiters, now);
   const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
+  const chosenMentions = firstRecruiterMention(decision.mentionUserIds, identities, recruiters);
   let attribution = decideAttribution({
-    mentionUserIds: decision.mentionUserIds,
+    mentionUserIds: chosenMentions,
     replyUserIds: decision.replyUserIds,
     identities,
     recruiters,
@@ -74,12 +76,10 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   });
   if (attribution.status !== "candidate") {
     const named = recruitersNamedInText(decision.nameText, recruiters);
-    if (named.length === 1) {
-      const recruiterId = named[0];
-      if (recruiterId) {
-        rememberMentionedRecruiter(deps, intake.teamId, decision.mentionUserIds, recruiterId, now);
-        attribution = { status: "candidate", recruiterId, reason: "mention" };
-      }
+    const recruiterId = preferredNamedRecruiter(named, recruiters);
+    if (recruiterId) {
+      rememberMentionedRecruiter(deps, intake.teamId, decision.mentionUserIds, recruiterId, now);
+      attribution = { status: "candidate", recruiterId, reason: "mention" };
     }
   }
   if (intake.status === "processed" && intake.reason === "correction_applied") {
@@ -272,6 +272,31 @@ async function replaceUnhiredRecruiter(deps: SlackDeps, intake: SlackIntake, rec
   }
   intake.updatedAt = now;
   deps.repo.saveIntake(intake);
+}
+
+function preferredNamedRecruiter(ids: string[], recruiters: Recruiter[]): string | null {
+  const rows = ids
+    .map((id) => recruiters.find((recruiter) => recruiter.id === id))
+    .filter((recruiter): recruiter is Recruiter => Boolean(recruiter));
+  return rows.find((recruiter) => !isLeadershipStage(recruiter.stage_name))?.id ?? rows[0]?.id ?? null;
+}
+
+function firstRecruiterMention(
+  mentionIds: string[],
+  identities: { slackUserId: string; disposition: string; recruiterId: string | null }[],
+  recruiters: Recruiter[],
+): string[] {
+  const ranked: { id: string; leader: boolean }[] = [];
+  for (const slackUserId of mentionIds) {
+    const identity = identities.find((row) => row.slackUserId === slackUserId && row.disposition === "recruiter");
+    const recruiter = recruiters.find((row) => row.id === identity?.recruiterId && row.is_active);
+    if (!recruiter) continue;
+    ranked.push({ id: slackUserId, leader: isLeadershipStage(recruiter.stage_name) });
+  }
+  const recruitersOnly = ranked.filter((row) => !row.leader);
+  if (recruitersOnly[0]) return [recruitersOnly[0].id];
+  if (ranked[0]) return [ranked[0].id];
+  return mentionIds;
 }
 
 function firstThreadReply(replies: SlackReply[]): SlackReply | null {

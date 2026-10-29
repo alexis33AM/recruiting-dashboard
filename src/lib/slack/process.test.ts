@@ -295,6 +295,35 @@ describe("slack recruiting ingestion", () => {
     expect(db.records.every((record) => record.hired_on === null)).toBe(true);
   });
 
+  it("uses the recruiter when a team leader is tagged ahead of them", async () => {
+    const { db, ingest, repo, service, runtime, riley } = await harness();
+    const hugo = await service.createRecruiter({ stage_name: "Hugo Jensen", real_name: "Ivan Radosavovic", email: null });
+    repo.mapIdentity({
+      teamId: TEAM,
+      slackUserId: "UHUGO",
+      disposition: "recruiter",
+      recruiterId: hugo.id,
+      now: runtime.now().toISOString(),
+    });
+    const ts = tsFor("2026-10-29");
+    await ingest(parentEvent({ eventId: "EvDriver", text: "Mark Mark, Gary IN", ts, user: "UROSS" }));
+    const tagged = await ingest(
+      replyEvent({ eventId: "EvBoth", text: "<@UHUGO> <@URILEY>", ts: `${ts}.2`, threadTs: ts, user: "UROSS" }),
+    );
+    expect(tagged.processingStatus).toBe("processed");
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+
+    const alone = tsFor("2026-10-30");
+    await ingest(parentEvent({ eventId: "EvHugoDriver", text: "Jane Doe", ts: alone, user: "UROSS" }));
+    const hugoOnly = await ingest(
+      replyEvent({ eventId: "EvHugo", text: "<@UHUGO>", ts: `${alone}.2`, threadTs: alone, user: "UROSS" }),
+    );
+    expect(hugoOnly.processingStatus).toBe("processed");
+    expect(db.records[1]?.recruiter_id).toBe(hugo.id);
+  });
+
   it("uses a recruiter name in the thread and saves the Slack member on that tag", async () => {
     const { db, ingest, repo, service } = await harness();
     const victor = await service.createRecruiter({
