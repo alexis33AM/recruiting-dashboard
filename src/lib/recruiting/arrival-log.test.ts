@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { recruiterPreviewId } from "@/lib/analytics/roster-preview";
 import {
   ARRIVAL_LOG_END,
   ARRIVAL_LOG_START,
@@ -48,5 +49,19 @@ describe("October arrival log", () => {
     expect(arrivals).toBe(arrivalLogRows().length);
     expect(hired).toBe(loggedHired);
     expect(trends.points.reduce((sum, point) => sum + point.arrivalsPrevious, 0)).toBe(0);
+  });
+
+  it("adds a Slack arrival to that recruiter without changing hired or the sheet", () => {
+    const gigiId = recruiterPreviewId("Gigi Baker");
+    const sheet = performanceForRange("2026-10-01", "2026-10-31");
+    const withSlack = performanceForRange("2026-10-01", "2026-10-31", [
+      { recruiterId: gigiId, arrivedOn: "2026-10-28" },
+    ]);
+    const before = sheet.find((row) => row.recruiterId === gigiId);
+    const after = withSlack.find((row) => row.recruiterId === gigiId);
+    expect(after?.arrivals).toBe((before?.arrivals ?? 0) + 1);
+    expect(after?.hired).toBe(before?.hired);
+    expect(after?.paid).toBe(0);
+    expect(performanceForRange("2026-10-28", "2026-10-28", [{ recruiterId: gigiId, arrivedOn: "2026-10-28" }]).find((row) => row.recruiterId === gigiId)?.arrivals).toBe(1);
   });
 });

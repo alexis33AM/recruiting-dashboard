@@ -105,7 +105,7 @@ This repository does not create the Cloudflare rule.
 
 Set the environment variables above for Production. Redeploy after changing them. Point the Slack request URL at the production host. Confirm `NEXT_PUBLIC_ORG_TIMEZONE` before expecting automatic reporting dates.
 
-Slack events and the driver records they create are stored in a private Vercel Blob, `slack/state.json`, so Settings and Drivers on any server see the same pending events. The leaderboard sheet is separate and is not changed by Slack. A full recruiting database is still not part of this repository. The Blob store must be connected to the Vercel project or those screens stay empty.
+Slack events and the driver records they create are stored in a private Vercel Blob, `slack/state.json`, so Settings, Drivers, and the dashboard on any server see the same records. The October sheet remains the historical score. A processed Slack arrival adds one arrival point for that recruiter on the record's reporting date. Hired, Paid, and bonuses still do not come from Slack. The Blob store must be connected to the Vercel project or new arrivals stay invisible.
 
 ## Tests to run after setup
 

@@ -340,21 +340,40 @@ function emptyPerformance(): RecruiterPerformanceRow[] {
  * Hires in this window are not 30 days old on Oct 14, and the sheet has no hire
  * date, so paid stays 0.
  */
-export function performanceForRange(start: string, end: string): RecruiterPerformanceRow[] {
+export type CountedArrival = {
+  recruiterId: string;
+  arrivedOn: string;
+};
+
+function inRange(date: string, start: string, end: string): boolean {
+  return date >= start && date <= end;
+}
+
+export function performanceForRange(
+  start: string,
+  end: string,
+  arrivals: readonly CountedArrival[] = [],
+): RecruiterPerformanceRow[] {
   const rows = emptyPerformance();
-  if (!rangeContainsArrivalLog(start, end)) {
-    return rows;
+  if (rangeContainsArrivalLog(start, end)) {
+    const byStage = new Map(rows.map((row) => [row.stageName, row]));
+    for (const entry of ARRIVAL_LOG) {
+      const row = byStage.get(stageNameForSheetFirst(entry.first));
+      if (!row) {
+        continue;
+      }
+      row.arrivals += 1;
+      if (entry.hired) {
+        row.hired += 1;
+      }
+    }
   }
-  const byStage = new Map(rows.map((row) => [row.stageName, row]));
-  for (const entry of ARRIVAL_LOG) {
-    const row = byStage.get(stageNameForSheetFirst(entry.first));
-    if (!row) {
-      continue;
-    }
+  const byId = new Map(rows.map((row) => [row.recruiterId, row]));
+  for (const arrival of arrivals) {
+    if (!inRange(arrival.arrivedOn, start, end)) continue;
+    const row = byId.get(arrival.recruiterId);
+    if (!row) continue;
     row.arrivals += 1;
-    if (entry.hired) {
-      row.hired += 1;
-    }
   }
   return rows;
 }
@@ -398,12 +417,15 @@ function sharesFor(start: string, end: string): Map<string, { arrivals: number; 
   return shares;
 }
 
-export function trendsForRange(periods: {
-  start: string;
-  end: string;
-  previousStart: string;
-  previousEnd: string;
-}): DailyTrends {
+export function trendsForRange(
+  periods: {
+    start: string;
+    end: string;
+    previousStart: string;
+    previousEnd: string;
+  },
+  arrivals: readonly CountedArrival[] = [],
+): DailyTrends {
   const currentDays = inclusiveDayCount(periods.start, periods.end);
   const previousDays = inclusiveDayCount(periods.previousStart, periods.previousEnd);
   const length = Math.max(currentDays, previousDays);
@@ -424,5 +446,11 @@ export function trendsForRange(periods: {
       hiredPrevious: previous?.hired ?? 0,
     };
   });
+  for (const arrival of arrivals) {
+    const currentPoint = points.find((point) => point.currentDate === arrival.arrivedOn);
+    if (currentPoint) currentPoint.arrivalsCurrent += 1;
+    const previousPoint = points.find((point) => point.previousDate === arrival.arrivedOn);
+    if (previousPoint) previousPoint.arrivalsPrevious += 1;
+  }
   return { points };
 }

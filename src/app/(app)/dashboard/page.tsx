@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 
 import { ConnectionNotice } from "@/components/dashboard/connection-notice";
 import { DashboardSkeleton } from "@/components/dashboard/dashboard-skeleton";
@@ -11,6 +12,7 @@ import { withDisplayNames } from "@/lib/analytics/display";
 import { parseDashboardQuery, resolveDashboardAsOf } from "@/lib/analytics/format";
 import { resolveAnalyticsPeriods, type AnalyticsPeriodPreset } from "@/lib/analytics/periods";
 import { getAnalyticsService } from "@/lib/analytics/server";
+import { hydrateSharedState } from "@/lib/slack/shared-store";
 import { buildStandings } from "@/lib/analytics/standings";
 import type { AnalyticsKpiSummary, DailyTrendPoint, OrgAnalyticsReport } from "@/lib/analytics/types";
 import { BusinessError } from "@/lib/recruiting/errors";
@@ -55,6 +57,8 @@ async function DashboardBoard({
   let orgReport: OrgAnalyticsReport = { managers: [], teamLeaders: [], offices: [] };
 
   try {
+    await connection();
+    await hydrateSharedState();
     const service = await getAnalyticsService();
     const [report, trends, liveOrg, liveCompetition] = await Promise.all([
       service.getReport(query),
