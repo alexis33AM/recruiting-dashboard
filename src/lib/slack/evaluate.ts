@@ -50,7 +50,12 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   }
 
   const conversational = replies.filter((reply) => !parseSlackCommand(reply.text));
-  const mentionIds = unique([...intake.mentionUserIds, ...conversational.flatMap((reply) => reply.mentionUserIds)]);
+  const firstReply = firstThreadReply(conversational);
+  const decision = attributionFromThread(intake.messageText, intake.mentionUserIds, firstReply);
+  const mentionIds = unique([
+    ...intake.mentionUserIds,
+    ...conversational.flatMap((reply) => reply.mentionUserIds),
+  ]);
   const replyAuthorIds = conversational.flatMap((reply) => (reply.userId ? [reply.userId] : []));
   const authorUserIds = intake.authorUserId ? [intake.authorUserId] : [];
   const evidenceIds = unique([...mentionIds, ...replyAuthorIds, ...authorUserIds]);
@@ -61,18 +66,18 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   bindLabeledMentions(deps, intake, conversational, recruiters, now);
   const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
   let attribution = decideAttribution({
-    mentionUserIds: mentionIds,
-    replyUserIds: replyAuthorIds,
+    mentionUserIds: decision.mentionUserIds,
+    replyUserIds: decision.replyUserIds,
     identities,
     recruiters,
     confirmedRecruiterId: intake.confirmedRecruiterId,
   });
   if (attribution.status !== "candidate") {
-    const named = recruitersNamedInText(recruiterNameText(intake.messageText, conversational), recruiters);
+    const named = recruitersNamedInText(decision.nameText, recruiters);
     if (named.length === 1) {
       const recruiterId = named[0];
       if (recruiterId) {
-        rememberMentionedRecruiter(deps, intake.teamId, mentionIds, recruiterId, now);
+        rememberMentionedRecruiter(deps, intake.teamId, decision.mentionUserIds, recruiterId, now);
         attribution = { status: "candidate", recruiterId, reason: "mention" };
       }
     }
@@ -267,6 +272,29 @@ async function replaceUnhiredRecruiter(deps: SlackDeps, intake: SlackIntake, rec
   }
   intake.updatedAt = now;
   deps.repo.saveIntake(intake);
+}
+
+function firstThreadReply(replies: SlackReply[]): SlackReply | null {
+  return [...replies].sort((left, right) => (left.ts < right.ts ? -1 : 1))[0] ?? null;
+}
+
+/** The first thread message decides. A tag assigns the tagged person. Plain text assigns the writer. */
+function attributionFromThread(
+  parentText: string,
+  parentMentionIds: string[],
+  firstReply: SlackReply | null,
+): { mentionUserIds: string[]; replyUserIds: string[]; nameText: string } {
+  if (!firstReply) {
+    return { mentionUserIds: parentMentionIds, replyUserIds: [], nameText: recruiterNameText(parentText, []) };
+  }
+  if (firstReply.mentionUserIds.length > 0) {
+    return { mentionUserIds: firstReply.mentionUserIds, replyUserIds: [], nameText: firstReply.text };
+  }
+  return {
+    mentionUserIds: [],
+    replyUserIds: firstReply.userId ? [firstReply.userId] : [],
+    nameText: "",
+  };
 }
 
 function recruiterNameText(parentText: string, replies: SlackReply[]): string {

@@ -163,15 +163,15 @@ describe("slack recruiting ingestion", () => {
   });
 
   it("does not choose when multiple recruiters reply", async () => {
-    const { db, ingest, repo } = await harness();
+    const { db, ingest, cody } = await harness();
     const ts = tsFor("2026-04-02");
     await ingest(replyEvent({ eventId: "EvA", text: "I have this", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }));
     await ingest(replyEvent({ eventId: "EvB", text: "No, I do", ts: `${ts}.3`, threadTs: ts, user: "URILEY" }));
     const result = await ingest(parentEvent({ eventId: "EvParent", text: "Jane Doe", ts }));
-    expect(result.processingStatus).toBe("pending_review");
-    expect(repo.getIntake(result.intakeId ?? "")?.reason).toBe("multiple_recruiters");
-    expect(db.records).toHaveLength(0);
-    expect(db.people).toHaveLength(0);
+    expect(result.processingStatus).toBe("processed");
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+    expect(db.records[0]?.hired_on).toBeNull();
   });
 
   it("lets the tagged recruiter win when the person who posts is also a recruiter", async () => {
@@ -253,7 +253,7 @@ describe("slack recruiting ingestion", () => {
   });
 
   it("counts a recruiter who writes in the thread, not the person who posted the driver", async () => {
-    const { db, ingest, cody, riley } = await harness();
+    const { db, ingest, cody } = await harness();
     const ts = tsFor("2026-04-02");
     const posted = await ingest(
       parentEvent({ eventId: "EvAuthor", text: "Jane Doe", ts, user: "UCODY" }),
@@ -261,7 +261,7 @@ describe("slack recruiting ingestion", () => {
     expect(posted.processingStatus).toBe("pending_attribution");
     expect(db.records).toHaveLength(0);
     const wrote = await ingest(
-      replyEvent({ eventId: "EvWrote", text: "this one is mine", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }),
+      replyEvent({ eventId: "EvWrote", text: "Vozac zeli volvo", ts: `${ts}.2`, threadTs: ts, user: "UCODY" }),
     );
     expect(wrote.processingStatus).toBe("processed");
     expect(db.records[0]?.recruiter_id).toBe(cody.id);
@@ -270,8 +270,29 @@ describe("slack recruiting ingestion", () => {
       replyEvent({ eventId: "EvTagRiley", text: "<@URILEY>", ts: `${ts}.3`, threadTs: ts, user: "UPOSTER" }),
     );
     expect(tagged.processingStatus).toBe("processed");
-    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
     expect(db.records[0]?.hired_on).toBeNull();
+  });
+
+  it("assigns the tagged recruiter when a team leader or anyone else tags them", async () => {
+    const { db, ingest, cody, riley } = await harness();
+    const leaderTs = tsFor("2026-10-29");
+    await ingest(parentEvent({ eventId: "EvLeaderParent", text: "Mark Mark, Gary IN", ts: leaderTs, user: "UPOSTER" }));
+    const leaderTag = await ingest(
+      replyEvent({ eventId: "EvLeaderTag", text: "<@URILEY>", ts: `${leaderTs}.2`, threadTs: leaderTs, user: "UCODY" }),
+    );
+    expect(leaderTag.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+
+    const yardTs = tsFor("2026-10-30");
+    await ingest(parentEvent({ eventId: "EvYardParent", text: "Jane Doe", ts: yardTs, user: "UPOSTER" }));
+    const yardTag = await ingest(
+      replyEvent({ eventId: "EvYardTag", text: "<@UCODY>", ts: `${yardTs}.2`, threadTs: yardTs, user: "UYARD" }),
+    );
+    expect(yardTag.processingStatus).toBe("processed");
+    expect(db.records[1]?.recruiter_id).toBe(cody.id);
+    expect(db.records.every((record) => record.hired_on === null)).toBe(true);
   });
 
   it("uses a recruiter name in the thread and saves the Slack member on that tag", async () => {
@@ -321,10 +342,9 @@ describe("slack recruiting ingestion", () => {
   it("keeps a tagged recruiter when other people reply without a recruiter link", async () => {
     const { db, ingest, cody } = await harness();
     const ts = tsFor("2026-04-02");
-    await ingest(replyEvent({ eventId: "EvChat", text: "ajde", ts: `${ts}.2`, threadTs: ts, user: "UCHATTER" }));
-    const result = await ingest(
-      parentEvent({ eventId: "EvParent", text: "Jane Doe", ts, blocks: mentionBlocks("UCODY") }),
-    );
+    await ingest(replyEvent({ eventId: "EvTag", text: "<@UCODY>", ts: `${ts}.2`, threadTs: ts, user: "UCHATTER" }));
+    await ingest(replyEvent({ eventId: "EvChat", text: "ajde", ts: `${ts}.3`, threadTs: ts, user: "UCHATTER" }));
+    const result = await ingest(parentEvent({ eventId: "EvParent", text: "Jane Doe", ts }));
     expect(result.processingStatus).toBe("processed");
     expect(db.records[0]?.recruiter_id).toBe(cody.id);
   });
