@@ -61,6 +61,7 @@ export function recruitersNamedInText(text: string, recruiters: readonly Recruit
 export function decideAttribution(input: {
   mentionUserIds: readonly string[];
   replyUserIds: readonly string[];
+  authorUserIds?: readonly string[];
   identities: readonly SlackIdentity[];
   recruiters: readonly RecruiterRef[];
   confirmedRecruiterId: string | null;
@@ -103,23 +104,23 @@ export function decideAttribution(input: {
     return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedMentions };
   }
 
+  const authors = recruiterIds(input.authorUserIds ?? [], input);
+  const senders = unique([...replied.ids, ...authors.ids]);
+  if (senders.length > 1) {
+    return { status: "pending_review", reason: "multiple_recruiters", userIds: unique([...replies, ...(input.authorUserIds ?? [])]) };
+  }
+  if (senders.length === 1) {
+    if (authors.inactive || replied.inactive) {
+      return { status: "pending_review", reason: "inactive_recruiter", userIds: unique([...replies, ...(input.authorUserIds ?? [])]) };
+    }
+    return { status: "candidate", recruiterId: senders[0] ?? "", reason: "reply" };
+  }
+
   const unmappedReplies = replies.filter((userId) => classify(userId, input).kind === "unmapped");
   if (unmappedReplies.length > 0) {
     return { status: "pending_attribution", reason: "unknown_slack_user", userIds: unmappedReplies };
   }
-  const chosen = replied.ids[0] ?? null;
-  if (!chosen) {
-    return { status: "pending_attribution", reason: "no_recruiter", userIds: [] };
-  }
-  const inactive = mentioned.inactive || replied.inactive;
-  if (inactive) {
-    return { status: "pending_review", reason: "inactive_recruiter", userIds: unique([...mentions, ...replies]) };
-  }
-  return {
-    status: "candidate",
-    recruiterId: chosen,
-    reason: mentioned.ids.length === 1 ? "mention" : "reply",
-  };
+  return { status: "pending_attribution", reason: "no_recruiter", userIds: [] };
 }
 
 function recruiterIds(userIds: string[], input: { identities: readonly SlackIdentity[]; recruiters: readonly RecruiterRef[] }) {

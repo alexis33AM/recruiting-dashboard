@@ -223,6 +223,23 @@ describe("slack recruiting ingestion", () => {
     expect(riley.id).not.toBe(zane.id);
   });
 
+  it("counts the sender when that Slack member is a recruiter", async () => {
+    const { db, ingest, cody, riley } = await harness();
+    const ts = tsFor("2026-04-02");
+    const posted = await ingest(
+      parentEvent({ eventId: "EvAuthor", text: "Jane Doe", ts, user: "UCODY" }),
+    );
+    expect(posted.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(cody.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+    const tagged = await ingest(
+      replyEvent({ eventId: "EvTagRiley", text: "<@URILEY>", ts: `${ts}.2`, threadTs: ts, user: "UPOSTER" }),
+    );
+    expect(tagged.processingStatus).toBe("processed");
+    expect(db.records[0]?.recruiter_id).toBe(riley.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+  });
+
   it("uses a recruiter name in the thread and saves the Slack member on that tag", async () => {
     const { db, ingest, repo, service } = await harness();
     const victor = await service.createRecruiter({

@@ -43,7 +43,7 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
     .filter((reply) => !reply.botId);
   const recruiters = await deps.db.listRecruiters();
   await applyCommands(deps, intake, replies, recruiters, now);
-  if (intake.status === "ignored" || intake.status === "processed") {
+  if (intake.status === "ignored") {
     intake.updatedAt = now;
     deps.repo.saveIntake(intake);
     return;
@@ -52,7 +52,8 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   const conversational = replies.filter((reply) => !parseSlackCommand(reply.text));
   const mentionIds = unique([...intake.mentionUserIds, ...conversational.flatMap((reply) => reply.mentionUserIds)]);
   const replyAuthorIds = conversational.flatMap((reply) => (reply.userId ? [reply.userId] : []));
-  const evidenceIds = unique([...mentionIds, ...replyAuthorIds]);
+  const authorUserIds = intake.authorUserId ? [intake.authorUserId] : [];
+  const evidenceIds = unique([...mentionIds, ...replyAuthorIds, ...authorUserIds]);
   for (const userId of evidenceIds) deps.repo.ensureUnmapped(intake.teamId, userId, now);
   intake.evidenceUserIds = evidenceIds;
 
@@ -62,6 +63,7 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   let attribution = decideAttribution({
     mentionUserIds: mentionIds,
     replyUserIds: replyAuthorIds,
+    authorUserIds,
     identities,
     recruiters,
     confirmedRecruiterId: intake.confirmedRecruiterId,
@@ -76,6 +78,26 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
       }
     }
   }
+  if (intake.status === "processed" && intake.reason === "correction_applied") {
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+  if (
+    intake.status === "processed" &&
+    intake.driverRecordId &&
+    attribution.status === "candidate" &&
+    attribution.reason === "mention"
+  ) {
+    await replaceUnhiredRecruiter(deps, intake, attribution.recruiterId, now);
+    return;
+  }
+  if (intake.status === "processed") {
+    intake.updatedAt = now;
+    deps.repo.saveIntake(intake);
+    return;
+  }
+
   if (attribution.status === "candidate") {
     intake.suggestedRecruiterId = attribution.recruiterId;
     intake.recruiterId = attribution.recruiterId;
@@ -240,6 +262,27 @@ async function linkRosterFromDirectory(deps: SlackDeps, recruiters: Recruiter[],
       now,
     });
   }
+}
+
+async function replaceUnhiredRecruiter(deps: SlackDeps, intake: SlackIntake, recruiterId: string, now: string) {
+  if (intake.driverRecordId && recruiterId !== intake.recruiterId) {
+    try {
+      await deps.db.correctUnhiredArrival({ record_id: intake.driverRecordId, recruiter_id: recruiterId });
+      intake.corrections.push({
+        at: now,
+        bySlackUserId: null,
+        field: "recruiter",
+        fromId: intake.recruiterId,
+        toId: recruiterId,
+      });
+      intake.recruiterId = recruiterId;
+      intake.suggestedRecruiterId = recruiterId;
+    } catch {
+      // A hired record stays with the recruiter already saved.
+    }
+  }
+  intake.updatedAt = now;
+  deps.repo.saveIntake(intake);
 }
 
 function recruiterNameText(parentText: string, replies: SlackReply[]): string {
