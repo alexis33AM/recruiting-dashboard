@@ -196,6 +196,33 @@ describe("slack recruiting ingestion", () => {
     expect(db.records[0]?.recruiter_id).toBe(cody.id);
   });
 
+  it("links every roster name in the Slack directory, including a team leader", async () => {
+    const { db, ingest, repo, service, riley } = await harness({
+      lookupUsers: async () => ({
+        ok: true,
+        users: [
+          { id: "UZANE", names: ["Zane Smith"] },
+          { id: "UEMA", names: ["Ema Ross"] },
+          { id: "USTEVE", names: ["Steve"] },
+        ],
+      }),
+    });
+    const leader = await service.createRecruiter({ stage_name: "Ema Ross", real_name: "Jelena Sarunac", email: null });
+    const steve = await service.createRecruiter({ stage_name: "Steve Stone", real_name: "Ilija Cortic", email: null });
+    const zane = await service.createRecruiter({ stage_name: "Zane Smith", real_name: "Esam Ali", email: null });
+    const ts = tsFor("2026-10-29");
+    const result = await ingest(
+      parentEvent({ eventId: "EvDir", text: "Steven Kaufusi, Jacksonville FL <@UZANE>", ts }),
+    );
+    expect(result.processingStatus).toBe("processed");
+    expect(repo.findIdentity(TEAM, "UZANE")?.recruiterId).toBe(zane.id);
+    expect(repo.findIdentity(TEAM, "UEMA")?.recruiterId).toBe(leader.id);
+    expect(repo.findIdentity(TEAM, "USTEVE")?.recruiterId).toBe(steve.id);
+    expect(db.records[0]?.recruiter_id).toBe(zane.id);
+    expect(db.records[0]?.hired_on).toBeNull();
+    expect(riley.id).not.toBe(zane.id);
+  });
+
   it("links a Slack tag whose display name matches one recruiter", async () => {
     const { db, ingest, repo, riley } = await harness();
     const ts = tsFor("2026-04-02");

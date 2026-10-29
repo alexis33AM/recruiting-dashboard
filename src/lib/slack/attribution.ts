@@ -14,13 +14,21 @@ type RecruiterRef = { id: string; is_active: boolean; stage_name?: string; real_
 export function recruiterForDisplayName(label: string, recruiters: readonly RecruiterRef[]): string | null {
   const folded = foldName(label);
   if (!folded) return null;
-  const matches = recruiters.filter((recruiter) => {
+  const exact = recruiters.filter((recruiter) => {
     const stage = foldName(recruiter.stage_name ?? "");
     const real = foldName(recruiter.real_name ?? "");
     return folded === stage || folded === real;
   });
-  if (matches.length !== 1) return null;
-  return matches[0]?.id ?? null;
+  if (exact.length === 1) return exact[0]?.id ?? null;
+  if (exact.length > 1 || folded.includes(" ")) return null;
+  const byFirstName = recruiters.filter((recruiter) => {
+    const stage = foldName(recruiter.stage_name ?? "").split(" ")[0];
+    const real = foldName(recruiter.real_name ?? "").split(" ")[0];
+    return folded === stage || folded === real;
+  });
+  const ids = [...new Set(byFirstName.map((recruiter) => recruiter.id))];
+  if (ids.length !== 1) return null;
+  return ids[0] ?? null;
 }
 
 function foldName(value: string): string {

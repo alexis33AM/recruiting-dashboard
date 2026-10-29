@@ -10,7 +10,7 @@ import { mentionLabels } from "@/lib/slack/mentions";
 import { isBotMessage, mentionsOn } from "@/lib/slack/parse-event";
 import type { SlackRepository } from "@/lib/slack/repository";
 import { calendarDateFromSlackTs } from "@/lib/slack/reporting-date";
-import type { NormalizedSlackMessage, SlackIntake, SlackProcessingStatus, SlackReply, SlackRuntime } from "@/lib/slack/types";
+import type { NormalizedSlackMessage, SlackDirectoryUser, SlackIntake, SlackProcessingStatus, SlackReply, SlackRuntime } from "@/lib/slack/types";
 
 export type SlackDeps = {
   db: RecruitingDataAccess;
@@ -56,6 +56,7 @@ export async function evaluateIntake(deps: SlackDeps, intake: SlackIntake): Prom
   for (const userId of evidenceIds) deps.repo.ensureUnmapped(intake.teamId, userId, now);
   intake.evidenceUserIds = evidenceIds;
 
+  await linkRosterFromDirectory(deps, recruiters, now);
   bindLabeledMentions(deps, intake, conversational, recruiters, now);
   const identities = deps.repo.listIdentities().filter((identity) => identity.teamId === intake.teamId);
   const attribution = decideAttribution({
@@ -192,6 +193,43 @@ export async function publishIntakeFeedback(deps: SlackDeps, intake: SlackIntake
   }
   intake.updatedAt = deps.runtime.now().toISOString();
   deps.repo.saveIntake(intake);
+}
+
+async function linkRosterFromDirectory(deps: SlackDeps, recruiters: Recruiter[], now: string) {
+  const lookup = deps.runtime.lookupUsers;
+  if (!lookup) return;
+  const runtime = deps.runtime as SlackRuntime & { directoryUsers?: SlackDirectoryUser[] };
+  if (!runtime.directoryUsers) {
+    const loaded = await lookup();
+    runtime.directoryUsers = loaded.ok ? loaded.users : [];
+  }
+  const claims = new Map<string, Set<string>>();
+  for (const user of runtime.directoryUsers) {
+    let recruiterId: string | null = null;
+    for (const name of user.names) {
+      recruiterId = recruiterForDisplayName(name, recruiters);
+      if (recruiterId) break;
+    }
+    if (!recruiterId) continue;
+    const ids = claims.get(recruiterId) ?? new Set<string>();
+    ids.add(user.id);
+    claims.set(recruiterId, ids);
+  }
+  for (const [recruiterId, slackIds] of claims) {
+    if (slackIds.size !== 1) continue;
+    const slackUserId = [...slackIds][0];
+    if (!slackUserId) continue;
+    const existing = deps.repo.findIdentity(deps.runtime.teamId, slackUserId);
+    if (existing?.disposition === "not_recruiter") continue;
+    if (existing?.disposition === "recruiter" && existing.recruiterId && existing.recruiterId !== recruiterId) continue;
+    deps.repo.mapIdentity({
+      teamId: deps.runtime.teamId,
+      slackUserId,
+      disposition: "recruiter",
+      recruiterId,
+      now,
+    });
+  }
 }
 
 function bindLabeledMentions(

@@ -108,4 +108,10 @@ export type SlackRuntime = {
   fetchReplies: (input: { channel: string; threadTs: string }) => Promise<
     { ok: true; messages: NormalizedSlackMessage[] } | { ok: false; error: string }
   >;
+  lookupUsers?: () => Promise<{ ok: true; users: SlackDirectoryUser[] } | { ok: false; error: string }>;
+};
+
+export type SlackDirectoryUser = {
+  id: string;
+  names: string[];
 };
